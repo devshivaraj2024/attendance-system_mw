@@ -4,7 +4,8 @@ public enum ReportPeriod
 {
     Daily = 0,
     Weekly = 1,
-    Monthly = 2
+    Monthly = 2,
+    Cycle = 3
 }
 
 /// <summary>Filter state for a report screen. Round-trips through the query string.</summary>
@@ -30,8 +31,18 @@ public class ReportQuery
         ReportPeriod.Daily => (From ?? today.AddDays(-13), To ?? today),
         ReportPeriod.Weekly => (From ?? today.AddDays(-7 * 11), To ?? today),
         ReportPeriod.Monthly => (From ?? new DateOnly(today.Year, 1, 1), To ?? today),
+        ReportPeriod.Cycle => (From ?? DefaultCycleFrom(today), To ?? DefaultCycleTo(today)),
         _ => (From ?? today.AddDays(-13), To ?? today)
     };
+
+    private static DateOnly DefaultCycleFrom(DateOnly today)
+    {
+        var anchor = today.Day >= 26 ? today : today.AddMonths(-1);
+        return new DateOnly(anchor.Year, anchor.Month, 26);
+    }
+
+    private static DateOnly DefaultCycleTo(DateOnly today) =>
+        today.Day >= 26 ? today : new DateOnly(today.Year, today.Month, 25);
 }
 
 public class ReportRow
@@ -63,13 +74,19 @@ public class ReportRow
     /// <summary>Daily only: the session is still open — the person is working now.</summary>
     public bool StillActive { get; set; }
 
-    /// <summary>Weekly/monthly only.</summary>
+    /// <summary>Weekly/monthly/cycle only.</summary>
     public int? DaysPresent { get; set; }
     public int? DaysPartial { get; set; }
+
+    /// <summary>Cycle report only.</summary>
+    public int? DaysAbsent { get; set; }
+    public int? HolidayActiveMinutes { get; set; }
+    public int? WorkingDayActiveMinutes { get; set; }
 
     public int? MachineCount { get; set; }
 
     public string ActiveHoursDisplay => $"{TotalActiveMinutes / 60}h {TotalActiveMinutes % 60:00}m";
+    public static double ToDecimalHours(int minutes) => Math.Round(minutes / 60.0, 2);
 }
 
 public class ReportResult
@@ -105,4 +122,9 @@ public class ReportResult
 
     /// <summary>Partial tally across the filtered result (daily: rows Partial; weekly/monthly: sum of partial days).</summary>
     public int PartialCount { get; set; }
+
+    // --- Cycle calendar breakdown ---
+    public int CycleTotalDays { get; set; }
+    public int CycleHolidayDays { get; set; }
+    public int CycleWorkingDays { get; set; }
 }

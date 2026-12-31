@@ -38,7 +38,16 @@
 </div>
 
 <div class="card">
-    <h2>Holiday list (@Model.Holidays.Count)</h2>
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 style="margin:0;">Holiday list (@Model.Holidays.Count)</h2>
+        @if (Model.Holidays.Count > 0)
+        {
+            <form asp-action="ClearAllHolidays" method="post" class="inline"
+                  onsubmit="return confirm('Remove all @Model.Holidays.Count holidays from the list?');">
+                <button type="submit" class="btn btn-danger btn-sm">Clear all</button>
+            </form>
+        }
+    </div>
     @if (Model.Holidays.Count == 0)
     {
         <p class="muted" style="padding:22px 0; text-align:center;">No holidays yet. Add one above.</p>
@@ -88,8 +97,7 @@
 <div class="card">
     <h2>Holiday PDF (optional)</h2>
     <p class="muted" style="margin-top:-6px;">
-        Optionally attach the official holiday PDF. Employees see it alongside the list above, exactly as uploaded —
-        nothing is read out of it.
+        Optionally attach the official holiday PDF. Tamil Nadu holidays in the PDF are automatically imported into the list above for attendance reports.
     </p>
     <form asp-action="UploadHolidayPdf" method="post" enctype="multipart/form-data" class="filters">
         <div class="field">
@@ -114,6 +122,9 @@
                 · @($"{doc.SizeBytes / 1024.0:N0} KB") · uploaded @doc.UploadedUtc.ToString("dd MMM yyyy HH:mm") UTC
             </span>
             <span>
+                <form asp-action="ImportTamilNaduHolidaysFromPdf" method="post" class="inline">
+                    <button type="submit" class="btn btn-sm">Import TN holidays</button>
+                </form>
                 <a class="btn btn-secondary btn-sm" asp-controller="MyAttendance" asp-action="HolidayPdf" target="_blank">Open</a>
                 <form asp-action="DeleteHolidayPdf" method="post" class="inline"
                       onsubmit="return confirm('Remove the holiday PDF?');">

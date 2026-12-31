@@ -16,6 +16,7 @@ public class AttendanceDbContext(DbContextOptions<AttendanceDbContext> options) 
     public DbSet<AggregationState> AggregationState => Set<AggregationState>();
     public DbSet<Holiday> Holidays => Set<Holiday>();
     public DbSet<HolidayDocument> HolidayDocuments => Set<HolidayDocument>();
+    public DbSet<OnDutyRequest> OnDutyRequests => Set<OnDutyRequest>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -96,6 +97,13 @@ public class AttendanceDbContext(DbContextOptions<AttendanceDbContext> options) 
                 .WithMany(r => r.Users)
                 .HasForeignKey(x => x.RoleName)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<OnDutyRequest>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.Username, x.Date }).IsUnique();
+            e.HasIndex(x => x.Status);
         });
 
         b.Entity<Holiday>(e =>

@@ -25,7 +25,17 @@ public class ReportService(
     /// <summary>Counting AD users is a directory round-trip; the headcount changes slowly, so cache it.</summary>
     private static readonly TimeSpan EmployeeCountTtl = TimeSpan.FromMinutes(15);
 
-    private sealed record PeriodStats(List<ReportRow> Rows, int Total, int GrandTotal, int Present, int Partial, int Checkin, int Checkout);
+    private sealed record PeriodStats(
+        List<ReportRow> Rows,
+        int Total,
+        int GrandTotal,
+        int Present,
+        int Partial,
+        int Checkin,
+        int Checkout,
+        int CycleTotalDays = 0,
+        int CycleHolidayDays = 0,
+        int CycleWorkingDays = 0);
 
     // Note on "only AD accounts": each period query drops usernames the directory
     // sync marked inactive — local accounts (e.g. "madhan") not found in AD, and
@@ -52,6 +62,7 @@ public class ReportService(
         {
             ReportPeriod.Weekly => await GetWeeklyAsync(from, to, usernameFilter, page, pageSize, ct),
             ReportPeriod.Monthly => await GetMonthlyAsync(from, to, usernameFilter, page, pageSize, ct),
+            ReportPeriod.Cycle => await GetCycleAsync(from, to, usernameFilter, page, pageSize, ct),
             _ => await GetDailyAsync(from, to, usernameFilter, page, pageSize, ct)
         };
 
@@ -85,7 +96,10 @@ public class ReportService(
             CheckinCount = stats.Checkin,
             CheckoutCount = stats.Checkout,
             PresentCount = stats.Present,
-            PartialCount = stats.Partial
+            PartialCount = stats.Partial,
+            CycleTotalDays = stats.CycleTotalDays,
+            CycleHolidayDays = stats.CycleHolidayDays,
+            CycleWorkingDays = stats.CycleWorkingDays
         };
     }
 
@@ -332,6 +346,109 @@ public class ReportService(
         }).ToList();
 
         return new PeriodStats(rows, total, grandTotal, present, partial, checkin, checkout);
+    }
+
+    private async Task<PeriodStats> GetCycleAsync(
+        DateOnly from, DateOnly to, List<string>? usernames, int page, int pageSize, CancellationToken ct)
+    {
+        var totalDays = to.DayNumber - from.DayNumber + 1;
+
+        var holidayDates = (await db.Holidays.AsNoTracking()
+            .Where(h => h.Date >= from && h.Date <= to)
+            .Select(h => h.Date)
+            .ToListAsync(ct))
+            .ToHashSet();
+
+        for (var d = from; d <= to; d = d.AddDays(1))
+        {
+            if (d.DayOfWeek == DayOfWeek.Sunday)
+            {
+                holidayDates.Add(d);
+            }
+            else if (d.DayOfWeek == DayOfWeek.Saturday)
+            {
+                var nthSaturday = (d.Day - 1) / 7 + 1;
+                if (nthSaturday is 2 or 4)
+                    holidayDates.Add(d);
+            }
+        }
+
+        var holidayDays = holidayDates.Count;
+        var workingDays = totalDays - holidayDays;
+
+        var q = db.DailyAttendance.AsNoTracking().Where(d => d.Date >= from && d.Date <= to);
+
+        if (usernames is not null)
+            q = q.Where(d => usernames.Contains(d.Username));
+
+        q = q.Where(d => !db.DirectoryUsers.Any(u => u.Username == d.Username && !u.IsActive));
+
+        var dailyRows = await q
+            .Select(d => new { d.Username, d.Date, d.TotalActiveMinutes, d.Status })
+            .ToListAsync(ct);
+
+        var grouped = dailyRows
+            .GroupBy(d => d.Username, StringComparer.OrdinalIgnoreCase)
+            .Select(g =>
+            {
+                var present = 0;
+                var partial = 0;
+                var workingPresent = 0;
+                var workingPartial = 0;
+                var holidayMinutes = 0;
+                var workingMinutes = 0;
+
+                foreach (var item in g)
+                {
+                    var isHoliday = holidayDates.Contains(item.Date);
+                    if (isHoliday)
+                        holidayMinutes += item.TotalActiveMinutes;
+                    else
+                        workingMinutes += item.TotalActiveMinutes;
+
+                    if (item.Status == Data.Entities.AttendanceStatus.Present)
+                    {
+                        present++;
+                        if (!isHoliday) workingPresent++;
+                    }
+                    else if (item.Status == Data.Entities.AttendanceStatus.Partial)
+                    {
+                        partial++;
+                        if (!isHoliday) workingPartial++;
+                    }
+                }
+
+                var totalMinutes = holidayMinutes + workingMinutes;
+                var absent = Math.Max(0, workingDays - workingPresent - workingPartial);
+
+                return new ReportRow
+                {
+                    Username = g.Key,
+                    PeriodStart = from,
+                    PeriodLabel = $"{from:dd-MMM-yyyy} - {to:dd-MMM-yyyy}",
+                    TotalActiveMinutes = totalMinutes,
+                    HolidayActiveMinutes = holidayMinutes,
+                    WorkingDayActiveMinutes = workingMinutes,
+                    DaysPresent = present,
+                    DaysPartial = partial,
+                    DaysAbsent = absent
+                };
+            })
+            .OrderBy(r => r.Username, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var total = grouped.Count;
+        var grandTotal = grouped.Sum(r => r.TotalActiveMinutes);
+        var presentTotal = grouped.Sum(r => r.DaysPresent ?? 0);
+        var partialTotal = grouped.Sum(r => r.DaysPartial ?? 0);
+        var checkin = presentTotal + partialTotal;
+        var checkout = checkin;
+
+        var rows = grouped.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+
+        return new PeriodStats(
+            rows, total, grandTotal, presentTotal, partialTotal, checkin, checkout,
+            CycleTotalDays: totalDays, CycleHolidayDays: holidayDays, CycleWorkingDays: workingDays);
     }
 
     /// <summary>Single batched lookup for display name and department, rather than one query per row.</summary>

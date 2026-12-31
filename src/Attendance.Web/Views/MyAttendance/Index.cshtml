@@ -139,3 +139,58 @@
         }
     </div>
 </div>
+
+<div class="card">
+    <h2>Apply On-Duty</h2>
+    <p class="muted" style="margin-top:-6px;">
+        If you worked off-site or at a client location on a day without workstation login, submit an On-Duty request. Once approved by HR/Admin, that date counts as <strong>Present</strong>.
+    </p>
+    <form asp-action="ApplyOnDuty" method="post" class="filters">
+        <div class="field">
+            <label for="od-date">Date</label>
+            <input type="date" name="date" id="od-date" required value="@DateTime.Today.ToString("yyyy-MM-dd")" />
+        </div>
+        <div class="field" style="flex:1; min-width:240px;">
+            <label for="od-reason">Reason</label>
+            <input type="text" name="reason" id="od-reason" required maxlength="500"
+                   placeholder="e.g. Client site visit at Chennai" style="width:100%;" />
+        </div>
+        <div class="field">
+            <label>&nbsp;</label>
+            <button type="submit" class="btn">Submit On-Duty</button>
+        </div>
+    </form>
+
+    @if (Model.OnDutyRequests.Count > 0)
+    {
+        <h3 style="margin-top:18px;">My On-Duty requests</h3>
+        <div class="table-wrap">
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Reason</th>
+                        <th>Status</th>
+                        <th>Reviewed by</th>
+                        <th>Note</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var od in Model.OnDutyRequests)
+                    {
+                        var statusClass = od.Status == OnDutyStatus.Approved ? "Present"
+                            : od.Status == OnDutyStatus.Rejected ? "Absent"
+                            : "Partial";
+                        <tr>
+                            <td class="mono">@od.Date.ToString("dd MMM yyyy")</td>
+                            <td>@od.Reason</td>
+                            <td><span class="status status-@statusClass">@od.Status</span></td>
+                            <td class="mono muted">@OrDash(od.ReviewedBy)</td>
+                            <td class="muted">@OrDash(od.ReviewNote)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>

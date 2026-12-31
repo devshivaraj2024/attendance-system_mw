@@ -457,6 +457,22 @@ public class AdminController(
         return RedirectToAction(nameof(Holidays));
     }
 
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ClearAllHolidays(CancellationToken ct)
+    {
+        var all = await db.Holidays.ToListAsync(ct);
+        if (all.Count > 0)
+        {
+            db.Holidays.RemoveRange(all);
+            await db.SaveChangesAsync(ct);
+            logger.LogWarning("Admin {User} cleared all {Count} holidays.", User.Identity?.Name, all.Count);
+            TempData["Message"] = $"Cleared {all.Count} holiday(s).";
+        }
+
+        return RedirectToAction(nameof(Holidays));
+    }
+
     /// <summary>
     /// Replaces the holiday PDF. The file is stored and shown to employees as-is
     /// — nothing is parsed out of it.
@@ -506,11 +522,87 @@ public class AdminController(
 
         await db.SaveChangesAsync(ct);
 
-        logger.LogInformation("Admin {User} uploaded holiday PDF '{File}' ({Size} bytes).",
-            User.Identity?.Name, pdf.FileName, bytes.Length);
+        var imported = await UpsertTamilNaduHolidaysFromPdfAsync(bytes, ct);
 
-        TempData["Message"] = $"Holiday list '{pdf.FileName}' uploaded — employees can see it now.";
+        logger.LogInformation("Admin {User} uploaded holiday PDF '{File}' ({Size} bytes), imported {Count} Tamil Nadu holidays.",
+            User.Identity?.Name, pdf.FileName, bytes.Length, imported);
+
+        TempData["Message"] = imported > 0
+            ? $"Holiday list '{pdf.FileName}' uploaded and {imported} Tamil Nadu holiday(s) imported."
+            : $"Holiday list '{pdf.FileName}' uploaded — employees can see it now (no Tamil Nadu table rows detected to auto-import).";
         return RedirectToAction(nameof(Holidays));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ImportTamilNaduHolidaysFromPdf(CancellationToken ct)
+    {
+        var doc = await db.HolidayDocuments.AsNoTracking()
+            .OrderByDescending(d => d.UploadedUtc)
+            .FirstOrDefaultAsync(ct);
+
+        if (doc is null || doc.Content.Length == 0)
+        {
+            TempData["Error"] = "No holiday PDF is uploaded yet.";
+            return RedirectToAction(nameof(Holidays));
+        }
+
+        var imported = await UpsertTamilNaduHolidaysFromPdfAsync(doc.Content, ct);
+        TempData["Message"] = imported > 0
+            ? $"Imported {imported} Tamil Nadu holiday(s) from '{doc.FileName}'."
+            : $"Could not detect any Tamil Nadu holiday rows in '{doc.FileName}'. You can add them manually above.";
+
+        return RedirectToAction(nameof(Holidays));
+    }
+
+    private async Task<int> UpsertTamilNaduHolidaysFromPdfAsync(byte[] pdfBytes, CancellationToken ct)
+    {
+        IReadOnlyList<HolidayPdfParser.ParsedHoliday> parsed;
+        try
+        {
+            parsed = HolidayPdfParser.ParseTamilNaduHolidays(pdfBytes);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to parse Tamil Nadu holidays from uploaded PDF.");
+            return 0;
+        }
+
+        if (parsed.Count == 0)
+            return 0;
+
+        var dates = parsed.Select(p => p.Date).ToList();
+        var existingByDate = await db.Holidays
+            .Where(h => dates.Contains(h.Date))
+            .ToDictionaryAsync(h => h.Date, ct);
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        var user = User.Identity?.Name;
+
+        foreach (var item in parsed)
+        {
+            if (existingByDate.TryGetValue(item.Date, out var existing))
+            {
+                existing.Name = item.Name;
+                existing.Description = "Tamil Nadu (from PDF)";
+                existing.CreatedUtc = now;
+                existing.CreatedBy = user;
+            }
+            else
+            {
+                db.Holidays.Add(new Holiday
+                {
+                    Date = item.Date,
+                    Name = item.Name,
+                    Description = "Tamil Nadu (from PDF)",
+                    CreatedUtc = now,
+                    CreatedBy = user
+                });
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+        return parsed.Count;
     }
 
     [HttpPost]

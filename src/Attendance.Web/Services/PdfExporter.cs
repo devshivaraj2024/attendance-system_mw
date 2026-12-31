@@ -15,6 +15,7 @@ public class PdfExporter(ReportService reports)
     public byte[] Build(ReportResult result)
     {
         var isDaily = result.Query.Period == ReportPeriod.Daily;
+        var isCycle = result.Query.Period == ReportPeriod.Cycle;
 
         var document = Document.Create(container =>
         {
@@ -26,7 +27,7 @@ public class PdfExporter(ReportService reports)
                 page.DefaultTextStyle(t => t.FontSize(8).FontFamily(Fonts.Calibri));
 
                 page.Header().Element(c => ComposeHeader(c, result));
-                page.Content().PaddingVertical(8).Element(c => ComposeTable(c, result, isDaily));
+                page.Content().PaddingVertical(8).Element(c => ComposeTable(c, result, isDaily, isCycle));
 
                 page.Footer().AlignCenter().Text(text =>
                 {
@@ -61,11 +62,19 @@ public class PdfExporter(ReportService reports)
             col.Item().Text(filters.Count > 0 ? string.Join("   ·   ", filters) : "Filters: none")
                 .FontSize(8).FontColor(Muted);
 
+            if (result.Query.Period == ReportPeriod.Cycle)
+            {
+                col.Item().PaddingTop(2).Text(
+                    $"Calendar: {result.CycleTotalDays} days; {result.CycleHolidayDays} holidays (Company Holidays + Sundays + 2nd & 4th Saturdays); {result.CycleWorkingDays} working days. " +
+                    "Absent = working days - present days - partial days.")
+                    .FontSize(7.5f).Italic().FontColor("#c55a11");
+            }
+
             col.Item().PaddingTop(6).LineHorizontal(1).LineColor(Navy);
         });
     }
 
-    private void ComposeTable(IContainer container, ReportResult result, bool isDaily)
+    private void ComposeTable(IContainer container, ReportResult result, bool isDaily, bool isCycle)
     {
         if (result.Rows.Count == 0)
         {
@@ -78,6 +87,25 @@ public class PdfExporter(ReportService reports)
         {
             table.ColumnsDefinition(columns =>
             {
+                if (isCycle)
+                {
+                    columns.RelativeColumn(1.1f);   // emp id
+                    columns.RelativeColumn(1.8f);   // name
+                    columns.RelativeColumn(1.3f);   // department
+                    columns.RelativeColumn(1.1f);   // from
+                    columns.RelativeColumn(1.1f);   // to
+                    columns.RelativeColumn(0.7f);   // total
+                    columns.RelativeColumn(0.7f);   // hol
+                    columns.RelativeColumn(0.7f);   // work
+                    columns.RelativeColumn(0.7f);   // present
+                    columns.RelativeColumn(0.7f);   // partial
+                    columns.RelativeColumn(0.7f);   // absent
+                    columns.RelativeColumn(1.0f);   // total hrs
+                    columns.RelativeColumn(1.0f);   // hol hrs
+                    columns.RelativeColumn(1.0f);   // work hrs
+                    return;
+                }
+
                 columns.RelativeColumn(0.5f);   // no.
                 columns.RelativeColumn(1.1f);   // employee id
                 columns.RelativeColumn(1.4f);   // username
@@ -104,13 +132,18 @@ public class PdfExporter(ReportService reports)
             // Repeats on every page break, so page 7 of an export is still readable.
             table.Header(header =>
             {
-                var headers = isDaily
-                    ? new[] { "No.", "Emp ID", "Username", "Name", "Department", "Date", "First Logon", "Last Logoff", "Active", "Mach.", "Status" }
-                    : new[] { "No.", "Emp ID", "Username", "Name", "Department", "Period", "Present", "Partial", "Active" };
+                var headers = isCycle
+                    ? new[] { "Emp ID", "Employee Name", "Department", "From", "To", "Total", "Hol.", "Work", "Pres.", "Part.", "Abs.", "Total Hrs", "Hol. Hrs", "Work Hrs" }
+                    : isDaily
+                        ? new[] { "No.", "Emp ID", "Username", "Name", "Department", "Date", "First Logon", "Last Logoff", "Active", "Mach.", "Status" }
+                        : new[] { "No.", "Emp ID", "Username", "Name", "Department", "Period", "Present", "Partial", "Active" };
 
                 foreach (var h in headers)
                     header.Cell().Element(HeaderCell).Text(h).Bold().FontColor(Colors.White);
             });
+
+            var fromText = result.RangeFrom.ToString("dd-MMM-yyyy");
+            var toText = result.RangeTo.ToString("dd-MMM-yyyy");
 
             var zebra = false;
             foreach (var r in result.Rows)
@@ -119,6 +152,25 @@ public class PdfExporter(ReportService reports)
                 zebra = !zebra;
 
                 IContainer Cell(IContainer c) => c.Background(bg).BorderBottom(0.5f).BorderColor("#e5e7eb").PaddingVertical(3).PaddingHorizontal(4);
+
+                if (isCycle)
+                {
+                    table.Cell().Element(Cell).Text(string.IsNullOrWhiteSpace(r.EmployeeId) ? "Not provided" : r.EmployeeId);
+                    table.Cell().Element(Cell).Text(string.IsNullOrWhiteSpace(r.DisplayName) ? r.Username : r.DisplayName);
+                    table.Cell().Element(Cell).Text(r.Department ?? "—");
+                    table.Cell().Element(Cell).Text(fromText);
+                    table.Cell().Element(Cell).Text(toText);
+                    table.Cell().Element(Cell).Text(result.CycleTotalDays.ToString());
+                    table.Cell().Element(Cell).Text(result.CycleHolidayDays.ToString());
+                    table.Cell().Element(Cell).Text(result.CycleWorkingDays.ToString());
+                    table.Cell().Element(Cell).Text((r.DaysPresent ?? 0).ToString());
+                    table.Cell().Element(Cell).Text((r.DaysPartial ?? 0).ToString());
+                    table.Cell().Element(Cell).Text((r.DaysAbsent ?? 0).ToString());
+                    table.Cell().Element(Cell).Text(ReportRow.ToDecimalHours(r.TotalActiveMinutes).ToString("0.00"));
+                    table.Cell().Element(Cell).Text(ReportRow.ToDecimalHours(r.HolidayActiveMinutes ?? 0).ToString("0.00"));
+                    table.Cell().Element(Cell).Text(ReportRow.ToDecimalHours(r.WorkingDayActiveMinutes ?? 0).ToString("0.00"));
+                    continue;
+                }
 
                 table.Cell().Element(Cell).Text(r.SerialNo.ToString());
                 table.Cell().Element(Cell).Text(r.EmployeeId ?? "—");
@@ -141,6 +193,19 @@ public class PdfExporter(ReportService reports)
                     table.Cell().Element(Cell).Text((r.DaysPartial ?? 0).ToString());
                     table.Cell().Element(Cell).Text(r.ActiveHoursDisplay);
                 }
+            }
+
+            if (isCycle)
+            {
+                var totalMin = result.Rows.Sum(r => r.TotalActiveMinutes);
+                var holMin = result.Rows.Sum(r => r.HolidayActiveMinutes ?? 0);
+                var workMin = result.Rows.Sum(r => r.WorkingDayActiveMinutes ?? 0);
+
+                table.Cell().ColumnSpan(11).Element(TotalCell).AlignRight().Text("TOTAL").Bold();
+                table.Cell().Element(TotalCell).Text(ReportRow.ToDecimalHours(totalMin).ToString("0.00")).Bold();
+                table.Cell().Element(TotalCell).Text(ReportRow.ToDecimalHours(holMin).ToString("0.00")).Bold();
+                table.Cell().Element(TotalCell).Text(ReportRow.ToDecimalHours(workMin).ToString("0.00")).Bold();
+                return;
             }
 
             var totalMinutes = result.Rows.Sum(r => r.TotalActiveMinutes);

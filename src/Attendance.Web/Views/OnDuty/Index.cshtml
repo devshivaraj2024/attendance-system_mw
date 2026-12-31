@@ -1,0 +1,98 @@
+@model Attendance.Web.Controllers.OnDutyAdminViewModel
+@{
+    ViewData["Title"] = "On-Duty Requests";
+    string OrDash(string? v) => string.IsNullOrEmpty(v) ? "—" : v;
+}
+
+<h1>On-Duty Requests</h1>
+<p class="subtitle">Approve or reject employee On-Duty requests. Approved dates are marked <strong>Present</strong> across all reports.</p>
+
+<div class="card">
+    <h2>Pending approval (@Model.Pending.Count)</h2>
+    @if (Model.Pending.Count == 0)
+    {
+        <p class="muted" style="padding:22px 0; text-align:center;">No pending On-Duty requests.</p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Employee</th>
+                        <th>Department</th>
+                        <th>Reason</th>
+                        <th>Requested</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in Model.Pending)
+                    {
+                        <tr>
+                            <td class="mono">@r.Date.ToString("dd MMM yyyy")</td>
+                            <td>
+                                <strong>@(string.IsNullOrWhiteSpace(r.DisplayName) ? r.Username : r.DisplayName)</strong>
+                                <br /><span class="mono muted" style="font-size:12px;">@r.Username</span>
+                            </td>
+                            <td>@OrDash(r.Department)</td>
+                            <td>@r.Reason</td>
+                            <td class="mono muted" style="font-size:12px;">@r.RequestedUtc.ToString("dd MMM HH:mm") UTC</td>
+                            <td>
+                                <form asp-action="Approve" method="post" class="inline" style="margin-right:6px;">
+                                    <input type="hidden" name="id" value="@r.Id" />
+                                    <button type="submit" class="btn btn-sm">Approve</button>
+                                </form>
+                                <form asp-action="Reject" method="post" class="inline"
+                                      onsubmit="return confirm('Reject On-Duty for @r.Username on @r.Date.ToString("dd MMM yyyy")?');">
+                                    <input type="hidden" name="id" value="@r.Id" />
+                                    <button type="submit" class="btn btn-danger btn-sm">Reject</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+<div class="card">
+    <h2>Recent decisions (@Model.History.Count)</h2>
+    @if (Model.History.Count == 0)
+    {
+        <p class="muted" style="padding:22px 0; text-align:center;">No reviewed On-Duty requests yet.</p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Employee</th>
+                        <th>Reason</th>
+                        <th>Status</th>
+                        <th>Reviewed by</th>
+                        <th>Reviewed at</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in Model.History)
+                    {
+                        var statusClass = r.Status == OnDutyStatus.Approved ? "Present" : "Absent";
+                        <tr>
+                            <td class="mono">@r.Date.ToString("dd MMM yyyy")</td>
+                            <td>@(string.IsNullOrWhiteSpace(r.DisplayName) ? r.Username : r.DisplayName)</td>
+                            <td>@r.Reason</td>
+                            <td><span class="status status-@statusClass">@r.Status</span></td>
+                            <td class="mono muted">@OrDash(r.ReviewedBy)</td>
+                            <td class="mono muted">@(r.ReviewedUtc?.ToString("dd MMM yyyy HH:mm") ?? "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>

@@ -3,6 +3,7 @@
 @{
     ViewData["Title"] = $"{Model.Query.Period} report";
     var isDaily = Model.Query.Period == ReportPeriod.Daily;
+    var isCycle = Model.Query.Period == ReportPeriod.Cycle;
     var q = Model.Query;
 
     // Rebuilt for every link so paging and export keep the active filters.
@@ -68,7 +69,8 @@
             <select name="Period" id="Period" onchange="this.form.submit()">
                 @foreach (var p in Enum.GetValues<ReportPeriod>())
                 {
-                    <option value="@p" selected="@(p == q.Period)">@p</option>
+                    var label = p == ReportPeriod.Cycle ? "Cycle (Custom Monthly)" : p.ToString();
+                    <option value="@p" selected="@(p == q.Period)">@label</option>
                 }
             </select>
         </div>
@@ -160,6 +162,17 @@
         </div>
     </div>
 
+    @if (isCycle)
+    {
+        <p style="margin:0 0 12px 0; font-size:13px; color:#c55a11; font-style:italic;">
+            Calendar: <strong>@Model.CycleTotalDays days</strong>;
+            <strong>@Model.CycleHolidayDays holidays</strong> (Company Holidays + Sundays + 2nd &amp; 4th Saturdays);
+            <strong>@Model.CycleWorkingDays working days</strong>.
+            Active hours are split by calendar day; total active hours = holiday + working-day active hours.
+            Absent = working days &minus; present days &minus; partial days.
+        </p>
+    }
+
     @if (Model.Rows.Count == 0)
     {
         <p class="muted" style="padding:26px 0; text-align:center;">
@@ -179,25 +192,45 @@
             <table class="data">
                 <thead>
                     <tr>
-                        <th class="right">No.</th>
-                        <th>Employee ID</th>
-                        <th>Username</th>
-                        <th>Name</th>
-                        <th>Department</th>
-                        <th>@(isDaily ? "Date" : "Period")</th>
-                        @if (isDaily)
+                        @if (isCycle)
                         {
-                            <th>First logon</th>
-                            <th>Last logoff</th>
-                            <th class="right">Active</th>
-                            <th class="center">Machines</th>
-                            <th>Status</th>
+                            <th>Employee ID</th>
+                            <th>Employee Name</th>
+                            <th>Department</th>
+                            <th>From Date</th>
+                            <th>To Date</th>
+                            <th class="center">Total Days</th>
+                            <th class="center">Holiday Days</th>
+                            <th class="center">Working Days</th>
+                            <th class="center">Present Days</th>
+                            <th class="center">Partial Days</th>
+                            <th class="center">Absent Days*</th>
+                            <th class="right">Total Active Hours</th>
+                            <th class="right">Holiday Active Hours</th>
+                            <th class="right">Working Day Active Hours</th>
                         }
                         else
                         {
-                            <th class="center">Days present</th>
-                            <th class="center">Days partial</th>
-                            <th class="right">Active</th>
+                            <th class="right">No.</th>
+                            <th>Employee ID</th>
+                            <th>Username</th>
+                            <th>Name</th>
+                            <th>Department</th>
+                            <th>@(isDaily ? "Date" : "Period")</th>
+                            @if (isDaily)
+                            {
+                                <th>First logon</th>
+                                <th>Last logoff</th>
+                                <th class="right">Active</th>
+                                <th class="center">Machines</th>
+                                <th>Status</th>
+                            }
+                            else
+                            {
+                                <th class="center">Days present</th>
+                                <th class="center">Days partial</th>
+                                <th class="right">Active</th>
+                            }
                         }
                     </tr>
                 </thead>
@@ -205,34 +238,54 @@
                     @foreach (var row in Model.Rows)
                     {
                         <tr>
-                            <td class="right mono">@row.SerialNo</td>
-                            <td class="mono">@OrDash(row.EmployeeId)</td>
-                            <td class="mono">@row.Username</td>
-                            <td>@OrDash(row.DisplayName)</td>
-                            <td>@OrDash(row.Department)</td>
-                            <td class="mono">@row.PeriodLabel</td>
-                            @if (isDaily)
+                            @if (isCycle)
                             {
-                                <td class="mono">@OrDash(Reports.ToLocal(row.FirstLogon)?.ToString("HH:mm"))</td>
-                                <td class="mono">
-                                    @if (row.StillActive)
-                                    {
-                                        <span style="color:var(--green); font-weight:600;">● working</span>
-                                    }
-                                    else
-                                    {
-                                        @OrDash(Reports.ToLocal(row.LastLogoff)?.ToString("HH:mm"))
-                                    }
-                                </td>
-                                <td class="right mono">@row.ActiveHoursDisplay</td>
-                                <td class="center">@row.MachineCount</td>
-                                <td><span class="status status-@row.Status">@row.Status</span></td>
+                                <td class="mono">@(string.IsNullOrWhiteSpace(row.EmployeeId) ? "Not provided" : row.EmployeeId)</td>
+                                <td>@(string.IsNullOrWhiteSpace(row.DisplayName) ? row.Username : row.DisplayName)</td>
+                                <td>@OrDash(row.Department)</td>
+                                <td class="mono">@Model.RangeFrom.ToString("dd-MMM-yyyy")</td>
+                                <td class="mono">@Model.RangeTo.ToString("dd-MMM-yyyy")</td>
+                                <td class="center">@Model.CycleTotalDays</td>
+                                <td class="center">@Model.CycleHolidayDays</td>
+                                <td class="center">@Model.CycleWorkingDays</td>
+                                <td class="center">@(row.DaysPresent ?? 0)</td>
+                                <td class="center">@(row.DaysPartial ?? 0)</td>
+                                <td class="center">@(row.DaysAbsent ?? 0)</td>
+                                <td class="right mono">@ReportRow.ToDecimalHours(row.TotalActiveMinutes).ToString("0.00")</td>
+                                <td class="right mono">@ReportRow.ToDecimalHours(row.HolidayActiveMinutes ?? 0).ToString("0.00")</td>
+                                <td class="right mono">@ReportRow.ToDecimalHours(row.WorkingDayActiveMinutes ?? 0).ToString("0.00")</td>
                             }
                             else
                             {
-                                <td class="center">@row.DaysPresent</td>
-                                <td class="center">@row.DaysPartial</td>
-                                <td class="right mono">@row.ActiveHoursDisplay</td>
+                                <td class="right mono">@row.SerialNo</td>
+                                <td class="mono">@OrDash(row.EmployeeId)</td>
+                                <td class="mono">@row.Username</td>
+                                <td>@OrDash(row.DisplayName)</td>
+                                <td>@OrDash(row.Department)</td>
+                                <td class="mono">@row.PeriodLabel</td>
+                                @if (isDaily)
+                                {
+                                    <td class="mono">@OrDash(Reports.ToLocal(row.FirstLogon)?.ToString("HH:mm"))</td>
+                                    <td class="mono">
+                                        @if (row.StillActive)
+                                        {
+                                            <span style="color:var(--green); font-weight:600;">● working</span>
+                                        }
+                                        else
+                                        {
+                                            @OrDash(Reports.ToLocal(row.LastLogoff)?.ToString("HH:mm"))
+                                        }
+                                    </td>
+                                    <td class="right mono">@row.ActiveHoursDisplay</td>
+                                    <td class="center">@row.MachineCount</td>
+                                    <td><span class="status status-@row.Status">@row.Status</span></td>
+                                }
+                                else
+                                {
+                                    <td class="center">@row.DaysPresent</td>
+                                    <td class="center">@row.DaysPartial</td>
+                                    <td class="right mono">@row.ActiveHoursDisplay</td>
+                                }
                             }
                         </tr>
                     }

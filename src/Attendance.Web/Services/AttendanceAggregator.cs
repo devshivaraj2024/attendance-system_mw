@@ -210,6 +210,15 @@ public class AttendanceAggregator(
             : totalMinutes > 0 ? AttendanceStatus.Partial
             : AttendanceStatus.Absent;
 
+        var isApprovedOnDuty = await db.OnDutyRequests.AsNoTracking()
+            .AnyAsync(r => r.Username == username && r.Date == date && r.Status == OnDutyStatus.Approved, ct);
+
+        if (isApprovedOnDuty)
+        {
+            totalMinutes = Math.Max(totalMinutes, _opt.FullDayMinutes);
+            status = AttendanceStatus.Present;
+        }
+
         var row = await db.DailyAttendance.FirstOrDefaultAsync(d => d.Username == username && d.Date == date, ct);
         if (row is null)
         {
@@ -224,6 +233,33 @@ public class AttendanceAggregator(
         row.StillActive = stillActive;           // session still open = "working now"
         row.MachineCount = inDay.Select(e => e.MachineName).Distinct().Count();
         row.ComputedAt = nowUtc;
+    }
+
+    /// <summary>
+    /// Immediately marks a date Present in daily/weekly/monthly rollups when an
+    /// On-Duty request is approved, without waiting for the next background pass.
+    /// </summary>
+    public async Task ApplyApprovedOnDutyAsync(string username, DateOnly date, CancellationToken ct = default)
+    {
+        var nowUtc = clock.GetUtcNow().UtcDateTime;
+        var uname = Normalize.Username(username);
+
+        var row = await db.DailyAttendance.FirstOrDefaultAsync(d => d.Username == uname && d.Date == date, ct);
+        if (row is null)
+        {
+            row = new DailyAttendance { Username = uname, Date = date };
+            db.DailyAttendance.Add(row);
+        }
+
+        row.TotalActiveMinutes = Math.Max(row.TotalActiveMinutes, _opt.FullDayMinutes);
+        row.Status = AttendanceStatus.Present;
+        row.ComputedAt = nowUtc;
+
+        await db.SaveChangesAsync(ct);
+
+        var dt = date.ToDateTime(TimeOnly.MinValue);
+        await RecomputeWeekAsync(uname, ISOWeek.GetYear(dt), ISOWeek.GetWeekOfYear(dt), nowUtc, ct);
+        await RecomputeMonthAsync(uname, date.Year, date.Month, nowUtc, ct);
     }
 
     private async Task RecomputeWeekAsync(string username, int year, int week, DateTime nowUtc, CancellationToken ct)
