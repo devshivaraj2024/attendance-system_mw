@@ -1,0 +1,21 @@
+Package: attendance-agent
+Version: 1.1.0
+Section: admin
+Priority: optional
+Architecture: all
+Maintainer: Attendance <attendance@example.com>
+Depends: python3 (>= 3.10), python3-dbus, python3-gi, systemd
+Recommends: sssd, realmd
+Installed-Size: 120
+Homepage: https://attendance.example.com
+Description: Attendance agent for AD-joined Ubuntu workstations
+ Reports session open and close events to a central attendance server by
+ subscribing to systemd-logind D-Bus signals. Resolves the Active Directory
+ username for each session through SSSD via NSS; it does not talk to Active
+ Directory itself and does not perform the domain join.
+ .
+ Events are queued locally and flushed on reconnect, so a machine that is
+ offline or off the VPN does not lose attendance data.
+ .
+ The machine must already be joined to the domain with realmd and sssd before
+ this agent is useful. See /usr/share/doc/attendance-agent/AD-JOIN.md.

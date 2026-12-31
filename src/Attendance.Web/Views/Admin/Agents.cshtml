@@ -1,0 +1,177 @@
+@model AgentListViewModel
+@{
+    ViewData["Title"] = "Agents";
+    var now = DateTime.UtcNow;
+}
+
+<div class="tabs">
+    <a class="active" asp-action="Agents">Agents</a>
+    <a asp-action="Access">Access</a>
+    <a asp-action="Config">Config</a>
+</div>
+
+<h1>Agents</h1>
+<p class="subtitle">Every enrolled workstation and when it last checked in.</p>
+
+@if (Model.NewlyIssuedKey is not null)
+{
+    <div class="alert alert-success">
+        <strong>API key for @Model.NewlyIssuedMachine</strong>
+        <div class="key-reveal">@Model.NewlyIssuedKey</div>
+        Copy this now. It is stored only as a hash and <strong>cannot be shown again</strong> —
+        if you lose it, rotate the key to issue a new one.
+    </div>
+}
+
+@if (Model.Aggregation is not null)
+{
+    var agg = Model.Aggregation;
+    var stale = agg.LastSuccessUtc is null || (now - agg.LastSuccessUtc.Value).TotalMinutes > 60;
+
+    <div class="card">
+        <h2>Aggregation</h2>
+        <dl class="kv">
+            <dt>Last successful pass</dt>
+            <dd>
+                <span class="dot @(stale ? "dot-warn" : "dot-ok")"></span>
+                @(agg.LastSuccessUtc?.ToString("yyyy-MM-dd HH:mm 'UTC'") ?? "never")
+                @if (stale)
+                {
+                    <span class="muted">— rollups may be behind; check the event log.</span>
+                }
+            </dd>
+
+            <dt>Events processed up to</dt>
+            <dd class="mono">#@agg.LastProcessedEventId</dd>
+
+            @if (!string.IsNullOrEmpty(agg.LastError))
+            {
+                <dt>Last error</dt>
+                <dd style="color:var(--red)">@agg.LastError</dd>
+            }
+        </dl>
+    </div>
+}
+
+<div class="card">
+    <h2>Issue a key manually</h2>
+    <p class="muted" style="margin-top:-6px;">
+        Only needed for a machine that will not self-enrol. Normal rollouts use the shared
+        install key in the MSI/.deb and enrol automatically.
+    </p>
+
+    <form asp-action="IssueKey" method="post" class="filters">
+        <div class="field">
+            <label for="machineName">Machine name</label>
+            <input type="text" name="machineName" id="machineName" required placeholder="WS-01234" />
+        </div>
+        <div class="field">
+            <label for="os">OS</label>
+            <select name="os" id="os">
+                <option value="windows">windows</option>
+                <option value="linux">linux</option>
+            </select>
+        </div>
+        <div class="field">
+            <label>&nbsp;</label>
+            <button type="submit" class="btn">Issue key</button>
+        </div>
+    </form>
+</div>
+
+<div class="card">
+    <h2>Enrolled agents (@Model.Agents.Count)</h2>
+
+    @if (Model.Agents.Count == 0)
+    {
+        <p class="muted" style="padding:22px 0; text-align:center;">
+            No agents have enrolled yet. Push the MSI or .deb, then refresh this page.
+        </p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Machine</th>
+                        <th>OS</th>
+                        <th>Last user</th>
+                        <th>Last seen</th>
+                        <th>Enrolled</th>
+                        <th class="center">Key ver.</th>
+                        <th>Version</th>
+                        <th>State</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var a in Model.Agents)
+                    {
+                        var hoursSinceSeen = a.LastSeen is null ? (double?)null : (now - a.LastSeen.Value).TotalHours;
+                        var isStale = hoursSinceSeen is null || hoursSinceSeen > Model.StaleThresholdHours;
+
+                        <tr>
+                            <td class="mono">@a.MachineName</td>
+                            <td>@a.OS</td>
+                            <td class="mono">@(a.Username ?? "—")</td>
+                            <td>
+                                <span class="dot @(!a.Enabled ? "dot-bad" : isStale ? "dot-warn" : "dot-ok")"></span>
+                                @if (a.LastSeen is null)
+                                {
+                                    <span class="muted">never</span>
+                                }
+                                else
+                                {
+                                    @a.LastSeen.Value.ToString("yyyy-MM-dd HH:mm")
+                                    <span class="muted">UTC</span>
+                                }
+                            </td>
+                            <td>@a.EnrolledAt.ToString("yyyy-MM-dd")</td>
+                            <td class="center">
+                                @a.KeyVersion
+                                @if (a.KeyRotatedAt is not null)
+                                {
+                                    <span class="muted" title="Rotated @a.KeyRotatedAt.Value.ToString("u")">↻</span>
+                                }
+                            </td>
+                            <td class="muted">@(a.AgentVersion ?? "—")</td>
+                            <td>
+                                @if (a.Enabled)
+                                {
+                                    <span style="color:var(--green); font-weight:600;">Enabled</span>
+                                }
+                                else
+                                {
+                                    <span style="color:var(--red); font-weight:600;">Revoked</span>
+                                }
+                            </td>
+                            <td class="right">
+                                <form asp-action="RotateKey" method="post" class="inline"
+                                      onsubmit="return confirm('Rotate the key for @a.MachineName? Its current key stops working immediately and the agent will re-enrol on its next attempt.');">
+                                    <input type="hidden" name="id" value="@a.Id" />
+                                    <button type="submit" class="btn btn-secondary btn-sm">Rotate</button>
+                                </form>
+
+                                <form asp-action="SetAgentEnabled" method="post" class="inline"
+                                      onsubmit="return confirm('@(a.Enabled ? "Revoke" : "Re-enable") @a.MachineName?');">
+                                    <input type="hidden" name="id" value="@a.Id" />
+                                    <input type="hidden" name="enabled" value="@((!a.Enabled).ToString().ToLowerInvariant())" />
+                                    <button type="submit" class="btn @(a.Enabled ? "btn-danger" : "btn-secondary") btn-sm">
+                                        @(a.Enabled ? "Revoke" : "Enable")
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <p class="muted" style="margin-top:12px; font-size:12px;">
+            An amber dot means no check-in for over @Model.StaleThresholdHours hours — the machine may be
+            off, off-network, or the service may have stopped. Agents queue events locally while offline
+            and flush them on reconnect, so a stale agent is not necessarily lost data.
+        </p>
+    }
+</div>

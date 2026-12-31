@@ -1,0 +1,166 @@
+@model AccessViewModel
+@{
+    ViewData["Title"] = "Access";
+}
+
+<div class="tabs">
+    <a asp-action="Agents">Agents</a>
+    <a class="active" asp-action="Access">Access</a>
+    <a asp-action="Config">Config</a>
+</div>
+
+<h1>Access</h1>
+<p class="subtitle">AD group membership decides roles. The overrides below adjust that per user.</p>
+
+<div class="card">
+    <h2>How roles are decided</h2>
+    <dl class="kv">
+        <dt>Admin role</dt>
+        <dd>Members of AD group <strong class="mono">@Model.AdminGroup</strong></dd>
+        <dt>HR role</dt>
+        <dd>Members of AD group <strong class="mono">@Model.HrGroup</strong></dd>
+        <dt>Precedence</dt>
+        <dd>
+            AD group grants a role. An <strong>enabled</strong> override also grants it.
+            A <strong>disabled</strong> override <strong>revokes</strong> it even when the AD group would grant it —
+            that is the fastest lever for cutting access without waiting for AD replication.
+        </dd>
+    </dl>
+</div>
+
+<div class="card">
+    <h2>Check a user's effective roles</h2>
+    <p class="muted" style="margin-top:-6px;">Answers "why can't this person sign in?" — shows the AD lookup and the resolved roles.</p>
+
+    <div class="filters">
+        <div class="field">
+            <label for="whoami">Username</label>
+            <input type="text" id="whoami" placeholder="jdoe" />
+        </div>
+        <div class="field">
+            <label>&nbsp;</label>
+            <button type="button" class="btn" onclick="checkUser()">Check</button>
+        </div>
+    </div>
+
+    <pre id="whoami-result" class="key-reveal" style="display:none; color:#c9d1d9; white-space:pre-wrap;"></pre>
+</div>
+
+<div class="card">
+    <h2>Add or update an override</h2>
+
+    <form asp-action="AddOverride" method="post" class="filters">
+        <div class="field">
+            <label for="username">Username</label>
+            <input type="text" name="username" id="username" required placeholder="jdoe" />
+        </div>
+        <div class="field">
+            <label for="roleName">Role</label>
+            <select name="roleName" id="roleName">
+                @foreach (var r in RoleNames.All)
+                {
+                    <option value="@r">@r</option>
+                }
+            </select>
+        </div>
+        <div class="field">
+            <label for="enabled">Effect</label>
+            <select name="enabled" id="enabled">
+                <option value="true">Grant this role</option>
+                <option value="false">Revoke this role</option>
+            </select>
+        </div>
+        <div class="field" style="flex:1; min-width:220px;">
+            <label for="note">Note</label>
+            <input type="text" name="note" id="note" placeholder="why this override exists" style="width:100%;" />
+        </div>
+        <div class="field">
+            <label>&nbsp;</label>
+            <button type="submit" class="btn">Save</button>
+        </div>
+    </form>
+</div>
+
+<div class="card">
+    <h2>Current overrides (@Model.Overrides.Count)</h2>
+
+    @if (Model.Overrides.Count == 0)
+    {
+        <p class="muted" style="padding:22px 0; text-align:center;">
+            No overrides. Roles come purely from AD group membership.
+        </p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Username</th>
+                        <th>Role</th>
+                        <th>Effect</th>
+                        <th>Note</th>
+                        <th>Created</th>
+                        <th>By</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var o in Model.Overrides)
+                    {
+                        <tr>
+                            <td class="mono">@o.Username</td>
+                            <td>@o.RoleName</td>
+                            <td>
+                                @if (o.Enabled)
+                                {
+                                    <span style="color:var(--green); font-weight:600;">Grant</span>
+                                }
+                                else
+                                {
+                                    <span style="color:var(--red); font-weight:600;">Revoke</span>
+                                }
+                            </td>
+                            <td class="muted">@(o.Note ?? "—")</td>
+                            <td>@o.CreatedUtc.ToString("yyyy-MM-dd")</td>
+                            <td class="mono muted">@(o.CreatedBy ?? "—")</td>
+                            <td class="right">
+                                <form asp-action="RemoveOverride" method="post" class="inline"
+                                      onsubmit="return confirm('Remove the @o.RoleName override for @o.Username? AD group membership alone will then decide.');">
+                                    <input type="hidden" name="id" value="@o.Id" />
+                                    <button type="submit" class="btn btn-danger btn-sm">Remove</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@section Scripts {
+    <script>
+        async function checkUser() {
+            const username = document.getElementById('whoami').value.trim();
+            const out = document.getElementById('whoami-result');
+
+            if (!username) { return; }
+
+            out.style.display = 'block';
+            out.textContent = 'Looking up ' + username + '...';
+
+            try {
+                const response = await fetch('@Url.Action("WhoAmI", "Admin")?username=' + encodeURIComponent(username));
+                const data = await response.json();
+                out.textContent = JSON.stringify(data, null, 2);
+            } catch (err) {
+                out.textContent = 'Lookup failed: ' + err;
+            }
+        }
+
+        document.getElementById('whoami').addEventListener('keydown', e => {
+            if (e.key === 'Enter') { e.preventDefault(); checkUser(); }
+        });
+    </script>
+}

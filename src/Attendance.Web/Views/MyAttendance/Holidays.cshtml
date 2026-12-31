@@ -1,0 +1,88 @@
+@model Attendance.Web.Controllers.EmployeeHolidaysViewModel
+@{
+    ViewData["Title"] = "Holidays";
+    var doc = Model.Document;
+    var today = Model.Today;
+}
+
+<h1>Holiday list</h1>
+<p class="subtitle">
+    <a asp-action="Index">&larr; Back to my attendance</a>
+    @if (doc is not null)
+    {
+        <text> &middot; </text>
+        <a asp-action="HolidayPdf" target="_blank">Open PDF in new tab</a>
+    }
+</p>
+
+@if (Model.Holidays.Count == 0 && doc is null)
+{
+    <div class="card">
+        <p class="muted" style="padding:26px 0; text-align:center;">
+            No holiday list has been published yet. Please check back later.
+        </p>
+    </div>
+}
+
+@if (Model.Holidays.Count > 0)
+{
+    <div class="card">
+        <h2>Holidays (@Model.Holidays.Count)</h2>
+        <div class="table-wrap">
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th class="right">No.</th>
+                        <th>Date</th>
+                        <th>Day</th>
+                        <th>Holiday</th>
+                        <th>Notes</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @{ var i = 0; }
+                    @foreach (var h in Model.Holidays)
+                    {
+                        i++;
+                        var past = h.Date < today;
+                        <tr style="@(past ? "opacity:.55;" : "")">
+                            <td class="right mono">@i</td>
+                            <td class="mono">@h.Date.ToString("dd MMM yyyy")</td>
+                            <td>@h.Date.ToString("dddd")</td>
+                            <td><strong>@h.Name</strong></td>
+                            <td class="muted">@(string.IsNullOrWhiteSpace(h.Description) ? "—" : h.Description)</td>
+                            <td>
+                                @if (h.Date == today)
+                                {
+                                    <span class="chip" style="background:var(--green); color:#fff;">Today</span>
+                                }
+                                else if (!past)
+                                {
+                                    <span class="muted" style="font-size:12px;">
+                                        in @((h.Date.ToDateTime(TimeOnly.MinValue) - today.ToDateTime(TimeOnly.MinValue)).Days) day(s)
+                                    </span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@if (doc is not null)
+{
+    <div class="card">
+        <h2>@(string.IsNullOrWhiteSpace(doc.Title) ? "Official holiday PDF" : doc.Title)</h2>
+        <span class="muted" style="font-size:12px;">@doc.FileName · updated @doc.UploadedUtc.ToString("dd MMM yyyy")</span>
+        @* Shown exactly as uploaded — nothing is extracted from it. *@
+        <iframe src="@Url.Action("HolidayPdf")"
+                style="width:100%; height:760px; border:1px solid var(--border); border-radius:var(--radius); margin-top:10px;"
+                title="Holiday list PDF"></iframe>
+        <p class="muted" style="font-size:12px; margin-top:8px;">
+            Can't see the PDF? <a asp-action="HolidayPdf" target="_blank">Open it in a new tab</a>.
+        </p>
+    </div>
+}

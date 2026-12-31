@@ -1,0 +1,80 @@
+[Unit]
+Description=Attendance Agent (reports session events to the central server)
+Documentation=file:/usr/share/doc/attendance-agent/README.md
+
+# logind is the event source; without it the agent has nothing to watch.
+Requires=systemd-logind.service
+After=systemd-logind.service network-online.target
+Wants=network-online.target
+
+# sssd resolves AD uids to usernames via NSS. Ordering after it avoids a burst
+# of "no passwd entry for uid" at boot while sssd is still starting. Not a hard
+# Requires: the agent queues locally and is useful even if sssd is briefly down.
+After=sssd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/attendance-agent
+Restart=always
+RestartSec=10
+
+# EX_CONFIG (78) means an operator must fix the config file. Restarting on that
+# would just loop forever and bury the real error in the journal.
+RestartPreventExitStatus=78
+
+# Root is required: reading another user's session details from logind and
+# resolving uids across all sessions is not something an unprivileged user can
+# do. The hardening below constrains what that root can reach.
+User=root
+Group=root
+
+StateDirectory=attendance-agent
+StateDirectoryMode=0700
+
+ConfigurationDirectory=attendance-agent
+ConfigurationDirectoryMode=0750
+
+# --- Hardening -------------------------------------------------------------
+# The agent reads logind over D-Bus and makes outbound HTTPS calls. It needs
+# nothing else, so almost everything is taken away.
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+
+# ProtectSystem=strict makes /var read-only; the queue lives here and must not.
+ReadWritePaths=/var/lib/attendance-agent
+
+# IPv4/IPv6 for the API, and AF_UNIX for the D-Bus system socket.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+# Root is needed for the logind queries above, but no capabilities are.
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+
+# --- Logging ---------------------------------------------------------------
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=attendance-agent
+
+[Install]
+WantedBy=multi-user.target

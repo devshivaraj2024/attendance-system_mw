@@ -1,0 +1,19 @@
+@model ErrorViewModel
+@{
+    ViewData["Title"] = $"Error {Model.StatusCode}";
+}
+
+<div class="card">
+    <h1>@(Model.StatusCode == 404 ? "Not found" : $"Error {Model.StatusCode}")</h1>
+    <p class="subtitle">@Model.Message</p>
+
+    @if (!string.IsNullOrEmpty(Model.RequestId))
+    {
+        <p class="muted">
+            Request id <code class="mono">@Model.RequestId</code> — quote this when reporting the problem;
+            it matches the entry in the Windows event log.
+        </p>
+    }
+
+    <p><a class="btn btn-secondary" asp-controller="Reports" asp-action="Index">Back to reports</a></p>
+</div>

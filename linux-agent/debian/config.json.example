@@ -1,0 +1,41 @@
+{
+  "//": "Copy to /etc/attendance-agent/config.json and fill in for THIS organisation.",
+  "//1": "chmod 640 and keep it owned by root: InstallKey and ApiKey are credentials.",
+
+  "//ApiBaseUrl": "Base URL of the central web app. HTTPS only in production: the API key travels in every request.",
+  "ApiBaseUrl": "https://attendance.yourorg.com",
+
+  "//InstallKey": "Shared enrolment key from the server's Agents:InstallKey. Used once, then replaced by a per-machine key written to /var/lib/attendance-agent/state.json.",
+  "InstallKey": "",
+
+  "//ApiKey": "Optional pre-issued per-machine key from the admin panel. Set this to skip self-enrolment entirely.",
+  "ApiKey": "",
+
+  "//RetryIntervalSeconds": "How often a queued backlog is retried while the server is unreachable.",
+  "RetryIntervalSeconds": 60,
+
+  "//HeartbeatMinutes": "Check-in interval so an idle machine still shows a recent 'last seen' in the admin panel.",
+  "HeartbeatMinutes": 15,
+
+  "BatchSize": 100,
+
+  "//MaxQueuedEvents": "Cap on the local queue. Past this the oldest events are dropped and the loss is logged as an error.",
+  "MaxQueuedEvents": 50000,
+
+  "HttpTimeoutSeconds": 30,
+
+  "//StateDir": "Where the queue and the issued key live. Must match StateDirectory= in the systemd unit.",
+  "StateDir": "/var/lib/attendance-agent",
+
+  "//ReportExistingSessionsOnStartup": "Record a logon for sessions already open when the service starts, so installing mid-shift does not lose the day.",
+  "ReportExistingSessionsOnStartup": true,
+
+  "//VerifyTls": "Leave true. Only disable against a test server with a self-signed certificate.",
+  "VerifyTls": true,
+
+  "//CaBundle": "Optional path to a corporate CA bundle, if your CA is not in the system trust store. e.g. /usr/local/share/ca-certificates/corp-ca.crt",
+  "CaBundle": "",
+
+  "//AssignedUser": "Set to the AD username of the ONE person this machine belongs to (e.g. 'udhaya.m'). Every login on this machine -- local OR AD account -- is then reported as that person, and the local-account filter is bypassed. Use for dedicated workstations where people log in with a shared local account (e.g. accessed via RustDesk). Leave EMPTY for normal machines where people log in with their own AD accounts.",
+  "AssignedUser": ""
+}

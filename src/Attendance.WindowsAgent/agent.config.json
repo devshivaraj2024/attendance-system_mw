@@ -1,0 +1,47 @@
+{
+  "//": "Written by the MSI at install time from its properties. Editing it by",
+  "//1": "hand also works - the service picks up changes on restart.",
+
+  "Agent": {
+    "//ApiBaseUrl": "Base URL of the central web app. HTTPS only: the API key travels in this request.",
+    "ApiBaseUrl": "https://attendance.yourorg.com",
+
+    "//InstallKey": "Shared enrolment key from the server's Agents:InstallKey. Used once, then replaced by a per-machine key stored in %ProgramData%\\AttendanceAgent\\state.json.",
+    "InstallKey": "",
+
+    "//ApiKey": "Optional pre-issued per-machine key from the admin panel. Set this to skip self-enrolment entirely.",
+    "ApiKey": "",
+
+    "//RetryIntervalSeconds": "How often a queued backlog is retried while the server is unreachable.",
+    "RetryIntervalSeconds": 60,
+
+    "//HeartbeatMinutes": "Check-in interval so an idle machine still shows a recent 'last seen'.",
+    "HeartbeatMinutes": 15,
+
+    "BatchSize": 100,
+
+    "//MaxQueuedEvents": "Cap on the local queue. Past this the oldest events are dropped and the loss is logged as an error.",
+    "MaxQueuedEvents": 50000,
+
+    "HttpTimeoutSeconds": 30,
+
+    "//DataDirectory": "Where the queue and issued key live. Empty uses %ProgramData%\\AttendanceAgent, which survives MSI upgrades.",
+    "DataDirectory": "",
+
+    "//ReportExistingSessionsOnStartup": "Record a logon for users already signed in when the service starts, so installing mid-shift does not lose their day.",
+    "ReportExistingSessionsOnStartup": true
+  },
+
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.Hosting.Lifetime": "Information",
+      "System.Net.Http.HttpClient": "Warning"
+    },
+    "EventLog": {
+      "LogLevel": {
+        "Default": "Information"
+      }
+    }
+  }
+}

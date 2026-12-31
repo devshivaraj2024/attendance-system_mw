@@ -1,0 +1,128 @@
+@model Attendance.Web.Controllers.HolidayAdminViewModel
+@{
+    ViewData["Title"] = "Holidays";
+    var doc = Model.Document;
+}
+
+<div class="tabs">
+    <a asp-action="Agents">Agents</a>
+    <a asp-action="Access">Access</a>
+    <a asp-action="Config">Config</a>
+    <a class="active" asp-action="Holidays">Holidays</a>
+</div>
+
+<h1>Holidays</h1>
+<p class="subtitle">The holiday list employees see on their self-service page.</p>
+
+<div class="card">
+    <h2>Add / update a holiday</h2>
+    <form asp-action="AddHoliday" method="post" class="filters">
+        <div class="field">
+            <label for="date">Date</label>
+            <input type="date" name="date" id="date" required />
+        </div>
+        <div class="field" style="flex:1; min-width:200px;">
+            <label for="name">Holiday name</label>
+            <input type="text" name="name" id="name" required placeholder="e.g. Diwali" style="width:100%;" />
+        </div>
+        <div class="field" style="flex:1; min-width:180px;">
+            <label for="description">Notes (optional)</label>
+            <input type="text" name="description" id="description" placeholder="e.g. Regional" style="width:100%;" />
+        </div>
+        <div class="field">
+            <label>&nbsp;</label>
+            <button type="submit" class="btn">Save</button>
+        </div>
+    </form>
+    <p class="muted" style="font-size:12px; margin-top:8px;">Saving a date that already exists updates that holiday.</p>
+</div>
+
+<div class="card">
+    <h2>Holiday list (@Model.Holidays.Count)</h2>
+    @if (Model.Holidays.Count == 0)
+    {
+        <p class="muted" style="padding:22px 0; text-align:center;">No holidays yet. Add one above.</p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th class="right">No.</th>
+                        <th>Date</th>
+                        <th>Day</th>
+                        <th>Holiday</th>
+                        <th>Notes</th>
+                        <th>Added by</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @{ var i = 0; }
+                    @foreach (var h in Model.Holidays)
+                    {
+                        i++;
+                        <tr>
+                            <td class="right mono">@i</td>
+                            <td class="mono">@h.Date.ToString("dd MMM yyyy")</td>
+                            <td>@h.Date.ToString("dddd")</td>
+                            <td><strong>@h.Name</strong></td>
+                            <td class="muted">@(string.IsNullOrWhiteSpace(h.Description) ? "—" : h.Description)</td>
+                            <td class="mono muted">@(h.CreatedBy ?? "—")</td>
+                            <td class="right">
+                                <form asp-action="RemoveHoliday" method="post" class="inline"
+                                      onsubmit="return confirm('Remove @h.Name (@h.Date.ToString("dd MMM yyyy"))?');">
+                                    <input type="hidden" name="id" value="@h.Id" />
+                                    <button type="submit" class="btn btn-danger btn-sm">Remove</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+<div class="card">
+    <h2>Holiday PDF (optional)</h2>
+    <p class="muted" style="margin-top:-6px;">
+        Optionally attach the official holiday PDF. Employees see it alongside the list above, exactly as uploaded —
+        nothing is read out of it.
+    </p>
+    <form asp-action="UploadHolidayPdf" method="post" enctype="multipart/form-data" class="filters">
+        <div class="field">
+            <label for="pdf">PDF file</label>
+            <input type="file" name="pdf" id="pdf" accept="application/pdf,.pdf" required />
+        </div>
+        <div class="field" style="flex:1; min-width:180px;">
+            <label for="title">Title (optional)</label>
+            <input type="text" name="title" id="title" placeholder="e.g. Holiday List 2026" style="width:100%;" />
+        </div>
+        <div class="field">
+            <label>&nbsp;</label>
+            <button type="submit" class="btn">@(doc is null ? "Upload" : "Replace")</button>
+        </div>
+    </form>
+
+    @if (doc is not null)
+    {
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px;">
+            <span class="muted" style="font-size:12px;">
+                <strong>@(string.IsNullOrWhiteSpace(doc.Title) ? doc.FileName : doc.Title)</strong>
+                · @($"{doc.SizeBytes / 1024.0:N0} KB") · uploaded @doc.UploadedUtc.ToString("dd MMM yyyy HH:mm") UTC
+            </span>
+            <span>
+                <a class="btn btn-secondary btn-sm" asp-controller="MyAttendance" asp-action="HolidayPdf" target="_blank">Open</a>
+                <form asp-action="DeleteHolidayPdf" method="post" class="inline"
+                      onsubmit="return confirm('Remove the holiday PDF?');">
+                    <button type="submit" class="btn btn-danger btn-sm">Remove PDF</button>
+                </form>
+            </span>
+        </div>
+        <iframe src="@Url.Action("HolidayPdf", "MyAttendance")"
+                style="width:100%; height:520px; border:1px solid var(--border); border-radius:var(--radius); margin-top:10px;"
+                title="Holiday PDF"></iframe>
+    }
+</div>

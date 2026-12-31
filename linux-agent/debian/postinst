@@ -1,0 +1,77 @@
+#!/bin/sh
+# Post-installation: seed config, warn about prerequisites, enable the service.
+set -e
+
+CONFIG_DIR=/etc/attendance-agent
+CONFIG=$CONFIG_DIR/config.json
+EXAMPLE=$CONFIG_DIR/config.json.example
+STATE_DIR=/var/lib/attendance-agent
+
+case "$1" in
+    configure)
+        mkdir -p "$CONFIG_DIR" "$STATE_DIR"
+
+        # The state dir holds the API key; the config dir holds the install key.
+        chmod 750 "$CONFIG_DIR"
+        chmod 700 "$STATE_DIR"
+        chown root:root "$CONFIG_DIR" "$STATE_DIR"
+
+        # Never overwrite an existing config: an upgrade or a re-run of Ansible
+        # must not silently wipe a working deployment's settings.
+        if [ ! -f "$CONFIG" ]; then
+            cp "$EXAMPLE" "$CONFIG"
+            chmod 640 "$CONFIG"
+            chown root:root "$CONFIG"
+
+            echo ""
+            echo "======================================================================"
+            echo " attendance-agent installed, but NOT yet configured."
+            echo ""
+            echo " Edit $CONFIG and set:"
+            echo "   ApiBaseUrl  - e.g. https://attendance.corp.example.com"
+            echo "   InstallKey  - the server's Agents:InstallKey value"
+            echo ""
+            echo " Then:  sudo systemctl restart attendance-agent"
+            echo "        sudo systemctl status attendance-agent"
+            echo "======================================================================"
+            echo ""
+        fi
+
+        # Prerequisite check. Not fatal: a config-management run may join the
+        # domain after installing the package. But it must be said out loud,
+        # because without SSSD every uid fails to resolve and the agent reports
+        # nothing while looking perfectly healthy.
+        if ! command -v sssd >/dev/null 2>&1 && [ ! -f /etc/sssd/sssd.conf ]; then
+            echo "WARNING: sssd does not appear to be installed or configured on this machine."
+            echo "         The agent resolves AD usernames through SSSD via NSS. Until this"
+            echo "         machine is domain-joined (sudo realm join yourdomain.com), sessions"
+            echo "         will not resolve to AD accounts."
+            echo "         See /usr/share/doc/attendance-agent/AD-JOIN.md"
+            echo ""
+        fi
+
+        # Ubuntu's dh_systemd would normally do this; done by hand because this
+        # package is built with dpkg-deb rather than debhelper.
+        if [ -d /run/systemd/system ]; then
+            systemctl daemon-reload >/dev/null 2>&1 || true
+            systemctl enable attendance-agent.service >/dev/null 2>&1 || true
+
+            # Only start when configured. Starting an unconfigured agent just
+            # puts a failed unit in front of the admin for no reason.
+            if grep -q '"ApiBaseUrl": *"https\?://[^"]\+"' "$CONFIG" 2>/dev/null && \
+               ! grep -q 'attendance.yourorg.com' "$CONFIG" 2>/dev/null; then
+                systemctl restart attendance-agent.service >/dev/null 2>&1 || true
+            fi
+        fi
+        ;;
+
+    abort-upgrade|abort-remove|abort-deconfigure)
+        ;;
+
+    *)
+        echo "postinst called with unknown argument \`$1'" >&2
+        exit 1
+        ;;
+esac
+
+exit 0

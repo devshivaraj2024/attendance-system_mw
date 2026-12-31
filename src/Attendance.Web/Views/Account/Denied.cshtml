@@ -1,0 +1,19 @@
+@{
+    ViewData["Title"] = "Access denied";
+}
+
+<div class="card">
+    <h1>Access denied</h1>
+    <p class="subtitle">
+        You are signed in as <strong>@User.Identity?.Name</strong>, but that account does not hold
+        the role this page requires.
+    </p>
+    <p>
+        Report access needs the <strong>HR</strong> or <strong>Admin</strong> role; the agent and
+        configuration screens need <strong>Admin</strong>. Roles come from your AD group membership,
+        so ask an administrator to add you to the appropriate group.
+    </p>
+    <p>
+        <a class="btn btn-secondary" asp-controller="Reports" asp-action="Index">Back to reports</a>
+    </p>
+</div>

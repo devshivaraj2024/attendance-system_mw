@@ -1,0 +1,75 @@
+@{
+    var displayName = User.FindFirst("display_name")?.Value ?? User.Identity?.Name;
+    var isAdmin = User.IsInRole(RoleNames.Admin);
+    var isStaff = isAdmin || User.IsInRole(RoleNames.HR);
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] · Attendance</title>
+    @* Self-hosted only: an internal IIS box may have no route to a CDN. *@
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+    <header class="topbar">
+        <div class="topbar-inner">
+            <a class="brand" asp-controller="Reports" asp-action="Index">
+                <span class="brand-mark"></span>
+                Attendance
+            </a>
+
+            @if (User.Identity?.IsAuthenticated == true)
+            {
+                <nav class="nav">
+                    <a asp-controller="MyAttendance" asp-action="Index">My Attendance</a>
+                    @if (isStaff)
+                    {
+                        <a asp-controller="Reports" asp-action="Index">Reports</a>
+                    }
+                    @if (isAdmin)
+                    {
+                        <a asp-controller="Admin" asp-action="Agents">Agents</a>
+                        <a asp-controller="Admin" asp-action="Access">Access</a>
+                        <a asp-controller="Admin" asp-action="Config">Config</a>
+                        <a asp-controller="Admin" asp-action="Holidays">Holidays</a>
+                    }
+                </nav>
+
+                <div class="user-box">
+                    <span class="user-name">@displayName</span>
+                    <span class="role-chips">
+                        @foreach (var role in User.FindAll(System.Security.Claims.ClaimTypes.Role))
+                        {
+                            <span class="chip">@role.Value</span>
+                        }
+                    </span>
+                    <form asp-controller="Account" asp-action="Logout" method="post" class="inline">
+                        <button type="submit" class="btn btn-link">Sign out</button>
+                    </form>
+                </div>
+            }
+        </div>
+    </header>
+
+    <main class="container">
+        @if (TempData["Message"] is string message)
+        {
+            <div class="alert alert-info">@message</div>
+        }
+        @if (TempData["Error"] is string error)
+        {
+            <div class="alert alert-error">@error</div>
+        }
+
+        @RenderBody()
+    </main>
+
+    <footer class="footer">
+        <span>Attendance @(System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3))</span>
+    </footer>
+
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

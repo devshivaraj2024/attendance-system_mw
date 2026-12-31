@@ -1,0 +1,141 @@
+@model MyAttendanceViewModel
+@inject Attendance.Web.Services.ReportService Reports
+@{
+    ViewData["Title"] = "My attendance";
+    var r = Model.Report;
+
+    string OrDash(string? v) => string.IsNullOrEmpty(v) ? "—" : v;
+}
+
+<h1>My attendance</h1>
+<p class="subtitle">
+    <strong>@Model.DisplayName</strong>
+    @if (!string.IsNullOrWhiteSpace(Model.EmployeeId)) { <text>&middot; Employee ID <strong>@Model.EmployeeId</strong></text> }
+    @if (!string.IsNullOrWhiteSpace(Model.Department)) { <text>&middot; @Model.Department</text> }
+    <br />
+    @r.RangeFrom.ToString("d MMM yyyy") &ndash; @r.RangeTo.ToString("d MMM yyyy") &middot; times in <strong>@r.TimeZoneDisplay</strong>
+</p>
+
+<div class="card">
+    <form method="get" asp-action="Index" class="filters">
+        <div class="field">
+            <label for="from">From</label>
+            <input type="date" name="from" id="from" value="@r.RangeFrom.ToString("yyyy-MM-dd")" />
+        </div>
+        <div class="field">
+            <label for="to">To</label>
+            <input type="date" name="to" id="to" value="@r.RangeTo.ToString("yyyy-MM-dd")" />
+        </div>
+        <div class="field">
+            <label>&nbsp;</label>
+            <button type="submit" class="btn">Apply</button>
+        </div>
+        <div class="field">
+            <label>&nbsp;</label>
+            <a class="btn btn-secondary" asp-action="Index">This month</a>
+        </div>
+    </form>
+</div>
+
+<div class="stats">
+    <div class="stat">
+        <div class="stat-label">Total active time</div>
+        <div class="stat-value">@($"{r.GrandTotalMinutes / 60}h {r.GrandTotalMinutes % 60:00}m")</div>
+    </div>
+    <div class="stat">
+        <div class="stat-label">Days present</div>
+        <div class="stat-value" style="color:var(--green)">@r.PresentCount</div>
+    </div>
+    <div class="stat">
+        <div class="stat-label">Days partial</div>
+        <div class="stat-value" style="color:var(--amber)">@r.PartialCount</div>
+    </div>
+    <div class="stat">
+        <div class="stat-label">Days attended</div>
+        <div class="stat-value">@r.CheckinCount</div>
+    </div>
+</div>
+
+<div style="display:flex; gap:18px; align-items:flex-start; flex-wrap:wrap;">
+    <div class="card" style="flex:3; min-width:420px;">
+        <h2>Daily detail</h2>
+        @if (r.Rows.Count == 0)
+        {
+            <p class="muted" style="padding:22px 0; text-align:center;">No attendance recorded for this range.</p>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>In (first login)</th>
+                            <th>Out (last logout)</th>
+                            <th class="right">Active</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in r.Rows)
+                        {
+                            <tr>
+                                <td class="mono">@row.PeriodLabel</td>
+                                <td class="mono">@OrDash(Reports.ToLocal(row.FirstLogon)?.ToString("HH:mm"))</td>
+                                <td class="mono">
+                                    @if (row.StillActive)
+                                    {
+                                        <span style="color:var(--green); font-weight:600;">● working</span>
+                                    }
+                                    else
+                                    {
+                                        @OrDash(Reports.ToLocal(row.LastLogoff)?.ToString("HH:mm"))
+                                    }
+                                </td>
+                                <td class="right mono">@row.ActiveHoursDisplay</td>
+                                <td><span class="status status-@row.Status">@row.Status</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+
+    <div class="card" style="flex:1; min-width:240px;">
+        <h2>Upcoming holidays</h2>
+        @* Three states, not two: some upcoming holidays, a list published with
+           none upcoming (typically a PDF), or nothing published at all. Showing
+           "none listed" next to a "view the list" button reads as a fault. *@
+        @if (Model.UpcomingHolidays.Count > 0)
+        {
+            <dl class="kv" style="grid-template-columns: 90px 1fr;">
+                @foreach (var h in Model.UpcomingHolidays)
+                {
+                    <dt class="mono">@h.Date.ToString("dd MMM")</dt>
+                    <dd>
+                        <strong>@h.Name</strong>
+                        @if (!string.IsNullOrWhiteSpace(h.Description))
+                        {
+                            <br /><span class="muted" style="font-size:12px;">@h.Description</span>
+                        }
+                    </dd>
+                }
+            </dl>
+        }
+        else if (Model.HasHolidayList)
+        {
+            <p class="muted">The company holiday list has been published.</p>
+        }
+        else
+        {
+            <p class="muted">No holiday list published yet.</p>
+        }
+        @if (Model.HasHolidayList)
+        {
+            <p style="margin-top:12px;">
+                <a class="btn btn-secondary btn-sm" asp-action="Holidays">View full holiday list</a>
+            </p>
+        }
+    </div>
+</div>

@@ -1,0 +1,57 @@
+## Build output
+bin/
+obj/
+publish/
+dist/
+[Dd]ebug/
+[Rr]elease/
+
+## Installer output
+installers/WindowsAgent.Msi/out/
+installers/WindowsAgent.Msi/obj/
+linux-agent/build/
+linux-agent/dist/
+*.wixpdb
+
+## Python
+__pycache__/
+*.py[cod]
+
+## IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+## ---------------------------------------------------------------------------
+## Per-organisation configuration and credentials.
+##
+## appsettings.json holds a domain, a service-account password and an install
+## key. It is generated per deployment from appsettings.example.json and must
+## never be committed -- one org's settings reaching another's repo is both a
+## credential leak and a deployment landmine.
+## ---------------------------------------------------------------------------
+src/Attendance.Web/appsettings.json
+src/Attendance.Web/appsettings.Production.json
+src/Attendance.Web/appsettings.*.local.json
+
+## Filled-in agent config (contains the install key).
+## The template at src/Attendance.WindowsAgent/agent.config.json IS committed;
+## a deployed copy with real values is not.
+**/agent.config.local.json
+linux-agent/config.json
+
+## Agent runtime state (issued API keys, queued events)
+*.jsonl
+state.json
+
+## Certificates / secrets
+*.pfx
+*.p12
+*.key
+*.mst
+
+## Logs
+logs/
+*.log

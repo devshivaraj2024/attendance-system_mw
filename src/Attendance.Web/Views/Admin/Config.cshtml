@@ -1,0 +1,126 @@
+@model ConfigViewModel
+@{
+    ViewData["Title"] = "Config";
+}
+
+<div class="tabs">
+    <a asp-action="Agents">Agents</a>
+    <a asp-action="Access">Access</a>
+    <a class="active" asp-action="Config">Config</a>
+</div>
+
+<h1>Configuration</h1>
+<p class="subtitle">
+    Read-only view of what this deployment loaded from <span class="mono">appsettings.json</span>.
+    Change values in that file and recycle the app pool.
+</p>
+
+@if (Model.Ad.Mode == Attendance.Web.Options.DirectoryMode.Development)
+{
+    <div class="alert alert-error">
+        <strong>Development directory mode is active.</strong> Authentication is a stub and does not
+        contact Active Directory. This is only permitted when the host environment is Development.
+    </div>
+}
+
+<div class="card">
+    <h2>Directory sync</h2>
+    <p class="muted" style="margin-top:-6px;">
+        Re-reads Employee ID (the AD <span class="mono">description</span> field), name and department
+        from Active Directory for every known user, right now. Use this after changing Employee IDs in AD —
+        otherwise the automatic sync can take up to 12 hours.
+    </p>
+    <form asp-action="SyncDirectory" method="post" class="inline"
+          onsubmit="this.querySelector('button').disabled=true; this.querySelector('button').textContent='Syncing…';">
+        <button type="submit" class="btn">Sync Directory Now</button>
+    </form>
+</div>
+
+<div class="card">
+    <h2>Active Directory</h2>
+    <dl class="kv">
+        <dt>Status</dt>
+        <dd>
+            <span class="dot @(Model.AdReachable ? "dot-ok" : "dot-bad")"></span>
+            @(Model.AdReachable ? "Test-bind succeeds" : "Test-bind FAILS — nobody can sign in")
+        </dd>
+        <dt>Mode</dt>
+        <dd class="mono">@Model.Ad.Mode</dd>
+        <dt>Domain</dt>
+        <dd class="mono">@Model.Ad.Domain</dd>
+        <dt>LDAP path</dt>
+        <dd class="mono">@Model.Ad.LdapPath</dd>
+        <dt>Service account</dt>
+        <dd class="mono">@Model.Ad.ServiceAccountUsername</dd>
+        <dt>Service account password</dt>
+        <dd class="muted">@Model.Ad.ServiceAccountPassword</dd>
+        <dt>Admin group</dt>
+        <dd class="mono">@Model.Ad.AdminGroup</dd>
+        <dt>HR group</dt>
+        <dd class="mono">@Model.Ad.HrGroup</dd>
+        <dt>Search container</dt>
+        <dd class="mono">@(Model.Ad.Container ?? "(whole domain)")</dd>
+        <dt>Fail startup if unreachable</dt>
+        <dd>@Model.Ad.FailStartupIfUnreachable</dd>
+    </dl>
+</div>
+
+<div class="card">
+    <h2>Database</h2>
+    <dl class="kv">
+        <dt>Server</dt>
+        <dd class="mono">@Model.DatabaseServer</dd>
+        <dt>Database</dt>
+        <dd class="mono">@Model.DatabaseName</dd>
+        <dt>Isolation</dt>
+        <dd class="muted">One dedicated database per organisation — no tenant column, no sharing.</dd>
+    </dl>
+</div>
+
+<div class="card">
+    <h2>Aggregation</h2>
+    <dl class="kv">
+        <dt>Enabled</dt>
+        <dd>@Model.Aggregation.Enabled</dd>
+        <dt>Interval</dt>
+        <dd>every @Model.Aggregation.IntervalMinutes minutes</dd>
+        <dt>Reporting time zone</dt>
+        <dd class="mono">@(string.IsNullOrWhiteSpace(Model.Aggregation.TimeZone) ? $"(server local: {TimeZoneInfo.Local.Id})" : Model.Aggregation.TimeZone)</dd>
+        <dt>Full day threshold</dt>
+        <dd>@Model.Aggregation.FullDayMinutes minutes (@(Model.Aggregation.FullDayMinutes / 60)h @(Model.Aggregation.FullDayMinutes % 60)m)</dd>
+        <dt>Open session cap</dt>
+        <dd>@Model.Aggregation.MaxOpenIntervalMinutes minutes</dd>
+        <dt>Lookback</dt>
+        <dd>@Model.Aggregation.LookbackDays days</dd>
+    </dl>
+</div>
+
+<div class="card">
+    <h2>Agents</h2>
+    <dl class="kv">
+        <dt>Install key</dt>
+        <dd class="mono">@Model.Agents.InstallKey</dd>
+        <dt>Self-enrolment</dt>
+        <dd>@(Model.Agents.EnrollmentEnabled ? "open" : "closed")</dd>
+        <dt>Re-enrolment</dt>
+        <dd>@(Model.Agents.AllowReEnrollment ? "allowed" : "blocked")</dd>
+        <dt>Clock skew allowance</dt>
+        <dd>@Model.Agents.MaxClockSkewMinutes minutes</dd>
+        <dt>Backfill limit</dt>
+        <dd>@Model.Agents.MaxBackfillDays days</dd>
+        <dt>Max batch size</dt>
+        <dd>@Model.Agents.MaxBatchSize events</dd>
+    </dl>
+</div>
+
+<div class="card">
+    <h2>Host</h2>
+    <dl class="kv">
+        <dt>Environment</dt>
+        <dd class="mono">@Model.Environment</dd>
+        <dt>Server time</dt>
+        <dd class="mono">@DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")</dd>
+        <dt>Health endpoint</dt>
+        <dd><a href="/health" target="_blank" class="mono">/health</a></dd>
+    </dl>
+</div>

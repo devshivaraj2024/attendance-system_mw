@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <!--
+    Attendance Windows Agent installer.
+
+    Designed for unattended mass deployment via Group Policy Software
+    Installation or Intune/SCCM. Everything the agent needs is passed as an MSI
+    property, so a single package serves every machine in the domain and nothing
+    organisation-specific is compiled in:
+
+      msiexec /i AttendanceAgent.msi /qn ^
+        APIBASEURL="https://attendance.corp.example.com" ^
+        INSTALLKEY="<the server's Agents:InstallKey>"
+
+    For GPO (which cannot pass properties on a command line), build a
+    transform (.mst) with Orca setting those two properties, and assign the
+    package with the transform. The README covers this.
+  -->
+
+  <Package Name="Attendance Agent"
+           Manufacturer="Attendance"
+           Version="1.0.0.0"
+           UpgradeCode="8f3a1c7e-4d92-4b6a-9c15-2e7f8a0b6d34"
+           Scope="perMachine"
+           Compressed="yes">
+
+    <SummaryInformation Description="Reports workstation logon, lock, unlock and logoff to the central attendance server."
+                        Manufacturer="Attendance" />
+
+    <!-- Silent in-place upgrade: a GPO re-deploy must not prompt or require an
+         uninstall first. Scheduled early so the old service is stopped and
+         removed before the new files are laid down. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer version of the Attendance Agent is already installed. Uninstall it first if you really mean to downgrade." />
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- The agent is a service; a workstation must never be rebooted for it. -->
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPPRODUCTICON" Value="AgentIcon" />
+    <Property Id="ARPHELPLINK" Value="https://attendance.example.com/help" />
+
+    <!-- Deployment-supplied values. Left undefined rather than defaulted, so a
+         misconfigured push trips the launch conditions below instead of
+         installing an agent that silently talks to nowhere. An undefined
+         property evaluates as an empty string in a condition, which is exactly
+         what those checks rely on. Secure="yes" lets them survive an elevated
+         install from a GPO/Intune context. -->
+    <Property Id="APIBASEURL" Secure="yes" />
+    <Property Id="INSTALLKEY" Secure="yes" />
+    <Property Id="APIKEY" Secure="yes" />
+    <Property Id="RETRYINTERVALSECONDS" Value="60" Secure="yes" />
+    <Property Id="HEARTBEATMINUTES" Value="15" Secure="yes" />
+
+    <!-- Fail loudly at install time. An agent installed without a server URL
+         would run forever, report nothing, and look healthy in the console. -->
+    <Launch Condition="APIBASEURL &lt;&gt; &quot;&quot;"
+            Message="APIBASEURL must be supplied. Example: msiexec /i AttendanceAgent.msi /qn APIBASEURL=&quot;https://attendance.corp.example.com&quot; INSTALLKEY=&quot;...&quot;" />
+
+    <Launch Condition="INSTALLKEY &lt;&gt; &quot;&quot; OR APIKEY &lt;&gt; &quot;&quot;"
+            Message="Either INSTALLKEY (for self-enrolment) or APIKEY (a pre-issued per-machine key) must be supplied." />
+
+    <Launch Condition="Installed OR VersionNT >= 603"
+            Message="The Attendance Agent requires Windows 8.1 / Server 2012 R2 or later." />
+
+    <Icon Id="AgentIcon" SourceFile="$(AgentBinDir)\AttendanceAgent.exe" />
+
+    <Feature Id="Main" Title="Attendance Agent" Level="1" AllowAdvertise="no" Display="expand">
+      <ComponentGroupRef Id="AgentComponents" />
+      <ComponentGroupRef Id="AgentDataComponents" />
+    </Feature>
+
+  </Package>
+
+  <Fragment>
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="CompanyFolder" Name="Attendance">
+        <Directory Id="INSTALLFOLDER" Name="Agent" />
+      </Directory>
+    </StandardDirectory>
+
+    <!-- Queue and issued key live under ProgramData, not Program Files, so an
+         upgrade or repair never discards a machine's enrolment or its unsent
+         events. -->
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="DATAFOLDER" Name="AttendanceAgent" />
+    </StandardDirectory>
+  </Fragment>
+
+  <Fragment>
+    <ComponentGroup Id="AgentComponents" Directory="INSTALLFOLDER">
+
+      <Component Id="AgentExe" Guid="c41d8b2f-59e7-4a13-8f6c-1d0e93b7a528">
+        <File Id="AttendanceAgentExe"
+              Source="$(AgentBinDir)\AttendanceAgent.exe"
+              KeyPath="yes" />
+
+        <!--
+          LocalSystem is required, not merely convenient: the agent must be
+          running before anyone logs on in order to observe the logon at all,
+          and it must resolve session owners via the WTS API across every
+          session on the machine. A per-user account could do neither.
+
+          Start=auto with delayed start: attendance is not worth competing with
+          the logon path for boot resources, and a few seconds' delay costs
+          nothing because the first logon event is queued locally anyway.
+        -->
+        <ServiceInstall Id="AgentServiceInstall"
+                        Name="AttendanceAgent"
+                        DisplayName="Attendance Agent"
+                        Description="Reports logon, lock, unlock and logoff events to the central attendance server. Queues locally when offline."
+                        Type="ownProcess"
+                        Start="auto"
+                        Account="LocalSystem"
+                        ErrorControl="normal"
+                        Vital="yes">
+
+          <!-- Restart on crash rather than leaving a machine silently
+               unreported. Reset after a day so a genuinely broken agent still
+               eventually shows as stale in the admin panel. -->
+          <util:ServiceConfig FirstFailureActionType="restart"
+                              SecondFailureActionType="restart"
+                              ThirdFailureActionType="restart"
+                              RestartServiceDelayInSeconds="60"
+                              ResetPeriodInDays="1" />
+        </ServiceInstall>
+
+        <ServiceControl Id="AgentServiceControl"
+                        Name="AttendanceAgent"
+                        Start="install"
+                        Stop="both"
+                        Remove="uninstall"
+                        Wait="yes" />
+      </Component>
+
+      <!-- Shipped defaults (retry interval, batch size, log levels). The
+           per-organisation values are overlaid from the registry below. -->
+      <Component Id="AgentConfig" Guid="7e2b9d41-3f8a-4c05-b6d2-9a1e4f70c8b3">
+        <File Id="AgentConfigJson" Name="agent.config.json" Source="$(AgentBinDir)\agent.config.json" KeyPath="yes" />
+      </Component>
+
+      <!--
+        Deployment settings go to the registry rather than being written into
+        agent.config.json, because MSI can set registry values declaratively but
+        has no way to author JSON without a custom-action DLL — and a custom
+        action is exactly the thing that turns a silent GPO push into a 1603 on
+        200 machines at once.
+
+        The agent layers its configuration agent.config.json -> registry ->
+        environment, so these win over the shipped defaults while the file stays
+        readable and hand-editable.
+      -->
+      <Component Id="AgentRegistryConfig" Guid="5a6c2e93-71b4-4f80-a3d7-8e4b19c052fa" Directory="INSTALLFOLDER">
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Attendance\Agent" ForceDeleteOnUninstall="yes">
+
+          <RegistryValue Name="ApiBaseUrl" Type="string" Value="[APIBASEURL]" KeyPath="yes" />
+          <RegistryValue Name="InstallKey" Type="string" Value="[INSTALLKEY]" />
+          <RegistryValue Name="ApiKey" Type="string" Value="[APIKEY]" />
+          <RegistryValue Name="RetryIntervalSeconds" Type="string" Value="[RETRYINTERVALSECONDS]" />
+          <RegistryValue Name="HeartbeatMinutes" Type="string" Value="[HEARTBEATMINUTES]" />
+
+          <!-- The install key is a credential: anyone who reads it can enrol a
+               machine and post events as any user. Standard users on the
+               workstation must not be able to read this key. -->
+          <util:PermissionEx User="SYSTEM" GenericAll="yes" />
+          <util:PermissionEx User="Administrators" GenericAll="yes" />
+        </RegistryKey>
+      </Component>
+
+    </ComponentGroup>
+
+    <ComponentGroup Id="AgentDataComponents" Directory="DATAFOLDER">
+      <Component Id="DataFolderComponent" Guid="b93f6c18-8a47-4e21-9d53-6c0a7b2e91f4">
+        <CreateFolder>
+          <!-- The queue and the API key live here. Strip inherited access so a
+               standard user on the workstation cannot read the key and forge
+               attendance for a colleague, nor edit their own hours. -->
+          <util:PermissionEx User="SYSTEM" GenericAll="yes" />
+          <util:PermissionEx User="Administrators" GenericAll="yes" />
+        </CreateFolder>
+
+        <util:RemoveFolderEx On="uninstall" Property="DATAFOLDER" />
+
+        <RegistryValue Root="HKLM"
+                       Key="SOFTWARE\Attendance\Agent"
+                       Name="DataFolder"
+                       Type="string"
+                       Value="[DATAFOLDER]"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

@@ -1,0 +1,28 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    purge)
+        # purge means "leave no trace", so config and queued events go too.
+        # Plain remove deliberately keeps them: reinstalling should not force a
+        # re-enrolment or discard unsent attendance data.
+        rm -rf /etc/attendance-agent
+        rm -rf /var/lib/attendance-agent
+        ;;
+
+    remove)
+        if [ -d /run/systemd/system ]; then
+            systemctl daemon-reload >/dev/null 2>&1 || true
+        fi
+        ;;
+
+    upgrade|failed-upgrade|abort-install|abort-upgrade|disappear)
+        ;;
+
+    *)
+        echo "postrm called with unknown argument \`$1'" >&2
+        exit 1
+        ;;
+esac
+
+exit 0

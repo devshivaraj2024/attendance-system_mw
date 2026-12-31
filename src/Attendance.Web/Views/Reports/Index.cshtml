@@ -1,0 +1,302 @@
+@model ReportResult
+@inject Attendance.Web.Services.ReportService Reports
+@{
+    ViewData["Title"] = $"{Model.Query.Period} report";
+    var isDaily = Model.Query.Period == ReportPeriod.Daily;
+    var q = Model.Query;
+
+    // Rebuilt for every link so paging and export keep the active filters.
+    // asp-all-route-data wants IDictionary<string,string>, so values are
+    // stringified here; empty filters are omitted to keep URLs readable.
+    Dictionary<string, string> RouteFor(int? page = null)
+    {
+        var dict = new Dictionary<string, string>
+        {
+            ["Period"] = q.Period.ToString(),
+            ["From"] = Model.RangeFrom.ToString("yyyy-MM-dd"),
+            ["To"] = Model.RangeTo.ToString("yyyy-MM-dd"),
+            ["PageSize"] = q.PageSize.ToString(),
+            ["Page"] = (page ?? q.Page).ToString()
+        };
+
+        if (!string.IsNullOrWhiteSpace(q.Employee)) dict["Employee"] = q.Employee;
+        if (!string.IsNullOrWhiteSpace(q.Department)) dict["Department"] = q.Department;
+
+        return dict;
+    }
+
+    // Razor HTML-encodes expression output, so an "&mdash;" entity here would
+    // render literally. — is the em-dash character itself, which encodes fine.
+    string OrDash(string? value) => string.IsNullOrEmpty(value) ? "—" : value;
+}
+
+<h1>Attendance report</h1>
+<p class="subtitle">
+    @Model.RangeFrom.ToString("d MMM yyyy") &ndash; @Model.RangeTo.ToString("d MMM yyyy")
+    &middot; times shown in <strong>@Model.TimeZoneDisplay</strong>
+</p>
+
+<div class="policy-panel">
+    <table class="policy">
+        <thead>
+            <tr>
+                <th>🕒 Working Hours</th>
+                <th>⏱ Active Time</th>
+                <th>✅ Attendance</th>
+                <th>☕ Break Policy</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>9h 30m / day</strong></td>
+                <td><strong>Check-in &rarr; Check-out</strong></td>
+                <td><strong>Present:</strong> &ge; 7h<br /><strong>Partial:</strong> &lt; 7h</td>
+                <td>
+                    30 min Lunch<br />
+                    2 &times; 15 min Breaks<br />
+                    <span class="muted">Included in Active Time</span>
+                </td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+
+<div class="card">
+    <form method="get" asp-action="Index" class="filters">
+        <div class="field">
+            <label for="Period">Period</label>
+            <select name="Period" id="Period" onchange="this.form.submit()">
+                @foreach (var p in Enum.GetValues<ReportPeriod>())
+                {
+                    <option value="@p" selected="@(p == q.Period)">@p</option>
+                }
+            </select>
+        </div>
+
+        <div class="field">
+            <label for="From">From</label>
+            <input type="date" name="From" id="From" value="@Model.RangeFrom.ToString("yyyy-MM-dd")" />
+        </div>
+
+        <div class="field">
+            <label for="To">To</label>
+            <input type="date" name="To" id="To" value="@Model.RangeTo.ToString("yyyy-MM-dd")" />
+        </div>
+
+        <div class="field">
+            <label for="Employee">Employee</label>
+            <input type="text" name="Employee" id="Employee" value="@q.Employee"
+                   placeholder="username or name" />
+        </div>
+
+        <div class="field">
+            <label for="Department">Department</label>
+            <select name="Department" id="Department">
+                <option value="">All departments</option>
+                @foreach (var d in Model.Departments)
+                {
+                    <option value="@d" selected="@(d == q.Department)">@d</option>
+                }
+            </select>
+        </div>
+
+        <div class="field">
+            <label for="PageSize">Rows</label>
+            <select name="PageSize" id="PageSize">
+                @foreach (var size in new[] { 25, 50, 100, 250 })
+                {
+                    <option value="@size" selected="@(size == q.PageSize)">@size</option>
+                }
+            </select>
+        </div>
+
+        @* Any filter change restarts at page 1; keeping the old page would show
+           an empty table for a narrower result set. *@
+        <input type="hidden" name="Page" value="1" />
+
+        <div class="field">
+            <label>&nbsp;</label>
+            <button type="submit" class="btn">Apply</button>
+        </div>
+
+        <div class="field">
+            <label>&nbsp;</label>
+            <a class="btn btn-secondary" asp-action="Index">Reset</a>
+        </div>
+    </form>
+</div>
+
+@{
+    var presentLabel = isDaily ? "Total Present" : "Present days";
+    var partialLabel = isDaily ? "Total Partial" : "Partial days";
+    var checkinLabel = isDaily ? "Check-in count" : "Days attended";
+    var checkoutLabel = isDaily ? "Checkout count" : "Days with checkout";
+}
+<div class="stats">
+    <div class="stat">
+        <div class="stat-label">@checkinLabel</div>
+        <div class="stat-value">@Model.CheckinCount.ToString("N0")</div>
+    </div>
+    <div class="stat">
+        <div class="stat-label">@checkoutLabel</div>
+        <div class="stat-value">@Model.CheckoutCount.ToString("N0")</div>
+    </div>
+    <div class="stat">
+        <div class="stat-label">@presentLabel</div>
+        <div class="stat-value" style="color:var(--green)">@Model.PresentCount.ToString("N0")</div>
+    </div>
+    <div class="stat">
+        <div class="stat-label">@partialLabel</div>
+        <div class="stat-value" style="color:var(--amber)">@Model.PartialCount.ToString("N0")</div>
+    </div>
+</div>
+
+<div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 style="margin:0;">@q.Period detail</h2>
+        <div>
+            <a class="btn btn-secondary btn-sm" asp-action="ExportExcel" asp-all-route-data="@RouteFor()">Export Excel</a>
+            <a class="btn btn-secondary btn-sm" asp-action="ExportPdf" asp-all-route-data="@RouteFor()">Export PDF</a>
+        </div>
+    </div>
+
+    @if (Model.Rows.Count == 0)
+    {
+        <p class="muted" style="padding:26px 0; text-align:center;">
+            No attendance data matched this filter.
+            @if (Model.TotalRows == 0)
+            {
+                <br />
+                <span style="font-size:12px;">
+                    If agents were only just deployed, rollups appear after the next aggregation pass.
+                </span>
+            }
+        </p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th class="right">No.</th>
+                        <th>Employee ID</th>
+                        <th>Username</th>
+                        <th>Name</th>
+                        <th>Department</th>
+                        <th>@(isDaily ? "Date" : "Period")</th>
+                        @if (isDaily)
+                        {
+                            <th>First logon</th>
+                            <th>Last logoff</th>
+                            <th class="right">Active</th>
+                            <th class="center">Machines</th>
+                            <th>Status</th>
+                        }
+                        else
+                        {
+                            <th class="center">Days present</th>
+                            <th class="center">Days partial</th>
+                            <th class="right">Active</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in Model.Rows)
+                    {
+                        <tr>
+                            <td class="right mono">@row.SerialNo</td>
+                            <td class="mono">@OrDash(row.EmployeeId)</td>
+                            <td class="mono">@row.Username</td>
+                            <td>@OrDash(row.DisplayName)</td>
+                            <td>@OrDash(row.Department)</td>
+                            <td class="mono">@row.PeriodLabel</td>
+                            @if (isDaily)
+                            {
+                                <td class="mono">@OrDash(Reports.ToLocal(row.FirstLogon)?.ToString("HH:mm"))</td>
+                                <td class="mono">
+                                    @if (row.StillActive)
+                                    {
+                                        <span style="color:var(--green); font-weight:600;">● working</span>
+                                    }
+                                    else
+                                    {
+                                        @OrDash(Reports.ToLocal(row.LastLogoff)?.ToString("HH:mm"))
+                                    }
+                                </td>
+                                <td class="right mono">@row.ActiveHoursDisplay</td>
+                                <td class="center">@row.MachineCount</td>
+                                <td><span class="status status-@row.Status">@row.Status</span></td>
+                            }
+                            else
+                            {
+                                <td class="center">@row.DaysPresent</td>
+                                <td class="center">@row.DaysPartial</td>
+                                <td class="right mono">@row.ActiveHoursDisplay</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        @if (Model.TotalPages > 1)
+        {
+            <div class="pager">
+                @if (Model.Page > 1)
+                {
+                    <a asp-action="Index" asp-all-route-data="@RouteFor(Model.Page - 1)">&lsaquo; Previous</a>
+                }
+                else
+                {
+                    <span class="disabled">&lsaquo; Previous</span>
+                }
+
+                @{
+                    // Window of pages around the current one: a 400-page report
+                    // must not render 400 links.
+                    var start = Math.Max(1, Model.Page - 3);
+                    var end = Math.Min(Model.TotalPages, start + 6);
+                    start = Math.Max(1, end - 6);
+                }
+
+                @if (start > 1)
+                {
+                    <a asp-action="Index" asp-all-route-data="@RouteFor(1)">1</a>
+                    <span class="disabled">&hellip;</span>
+                }
+
+                @for (var p = start; p <= end; p++)
+                {
+                    if (p == Model.Page)
+                    {
+                        <span class="current">@p</span>
+                    }
+                    else
+                    {
+                        <a asp-action="Index" asp-all-route-data="@RouteFor(p)">@p</a>
+                    }
+                }
+
+                @if (end < Model.TotalPages)
+                {
+                    <span class="disabled">&hellip;</span>
+                    <a asp-action="Index" asp-all-route-data="@RouteFor(Model.TotalPages)">@Model.TotalPages</a>
+                }
+
+                @if (Model.Page < Model.TotalPages)
+                {
+                    <a asp-action="Index" asp-all-route-data="@RouteFor(Model.Page + 1)">Next &rsaquo;</a>
+                }
+                else
+                {
+                    <span class="disabled">Next &rsaquo;</span>
+                }
+
+                <span class="muted" style="border:none; background:none;">
+                    Page @Model.Page of @Model.TotalPages &middot; @Model.TotalRows.ToString("N0") rows
+                </span>
+            </div>
+        }
+    }
+</div>
