@@ -37,6 +37,9 @@ public interface IDirectoryService
     /// <summary>Looks up a user without authenticating. Returns null if not found.</summary>
     Task<DirectoryUserInfo?> FindUserAsync(string username, CancellationToken ct = default);
 
+    /// <summary>Searches enabled AD users whose username or display name starts with <paramref name="query"/>.</summary>
+    Task<IReadOnlyList<DirectoryUserInfo>> SearchUsersAsync(string query, int maxResults = 20, CancellationToken ct = default);
+
     /// <summary>Roles implied by AD group membership alone, before app-level overrides.</summary>
     Task<IReadOnlyList<string>> GetGroupRolesAsync(string username, CancellationToken ct = default);
 

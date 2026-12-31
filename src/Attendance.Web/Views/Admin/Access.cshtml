@@ -35,7 +35,7 @@
     <div class="filters">
         <div class="field">
             <label for="whoami">Username</label>
-            <input type="text" id="whoami" placeholder="jdoe" />
+            <input type="text" id="whoami" list="ad-users-list" autocomplete="off" placeholder="type name or username..." />
         </div>
         <div class="field">
             <label>&nbsp;</label>
@@ -52,7 +52,7 @@
     <form asp-action="AddOverride" method="post" class="filters">
         <div class="field">
             <label for="username">Username</label>
-            <input type="text" name="username" id="username" required placeholder="jdoe" />
+            <input type="text" name="username" id="username" list="ad-users-list" autocomplete="off" required placeholder="type name or username..." />
         </div>
         <div class="field">
             <label for="roleName">Role</label>
@@ -140,7 +140,44 @@
 </div>
 
 @section Scripts {
+    <datalist id="ad-users-list"></datalist>
     <script>
+        let searchTimer = null;
+        const userList = document.getElementById('ad-users-list');
+
+        async function searchAdUsers(term) {
+            if (!term) {
+                userList.innerHTML = '';
+                return;
+            }
+            try {
+                const res = await fetch('@Url.Action("SearchUsers", "Admin")?q=' + encodeURIComponent(term));
+                const users = await res.json();
+                userList.innerHTML = '';
+                for (const u of users) {
+                    const opt = document.createElement('option');
+                    opt.value = u.username;
+                    const parts = [u.displayName, u.department].filter(Boolean);
+                    if (parts.length > 0) opt.label = parts.join(' — ');
+                    userList.appendChild(opt);
+                }
+            } catch {
+                // Ignore transient lookup errors while typing
+            }
+        }
+
+        function wireAutocomplete(id) {
+            const el = document.getElementById(id);
+            el.addEventListener('input', () => {
+                clearTimeout(searchTimer);
+                const val = el.value.trim();
+                searchTimer = setTimeout(() => searchAdUsers(val), 180);
+            });
+        }
+
+        wireAutocomplete('whoami');
+        wireAutocomplete('username');
+
         async function checkUser() {
             const username = document.getElementById('whoami').value.trim();
             const out = document.getElementById('whoami-result');

@@ -236,6 +236,30 @@ public class AdminController(
         return RedirectToAction(nameof(Access));
     }
 
+    /// <summary>Autocomplete enabled AD users by prefix for the Access page.</summary>
+    [HttpGet]
+    public async Task<IActionResult> SearchUsers(string? q, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(q))
+            return Json(Array.Empty<object>());
+
+        try
+        {
+            var users = await directory.SearchUsersAsync(q, maxResults: 20, ct);
+            return Json(users.Select(u => new
+            {
+                username = u.Username,
+                displayName = u.DisplayName,
+                department = u.Department
+            }));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "AD user search failed for query '{Query}'.", q);
+            return Json(Array.Empty<object>());
+        }
+    }
+
     /// <summary>Shows what a given user's effective roles resolve to. Answers "why can't X log in?" directly.</summary>
     [HttpGet]
     public async Task<IActionResult> WhoAmI(string? username, CancellationToken ct)

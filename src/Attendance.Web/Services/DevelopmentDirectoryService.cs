@@ -45,6 +45,23 @@ public class DevelopmentDirectoryService(ILogger<DevelopmentDirectoryService> lo
         return Task.FromResult<DirectoryUserInfo?>(account.User);
     }
 
+    public Task<IReadOnlyList<DirectoryUserInfo>> SearchUsersAsync(string query, int maxResults = 20, CancellationToken ct = default)
+    {
+        var term = (query ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(term))
+            return Task.FromResult<IReadOnlyList<DirectoryUserInfo>>([]);
+
+        var matches = Accounts.Values
+            .Select(a => a.User)
+            .Where(u => u.Username.StartsWith(term, StringComparison.OrdinalIgnoreCase)
+                     || (!string.IsNullOrEmpty(u.DisplayName) && u.DisplayName.StartsWith(term, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(u => u.DisplayName ?? u.Username, StringComparer.OrdinalIgnoreCase)
+            .Take(maxResults)
+            .ToList();
+
+        return Task.FromResult<IReadOnlyList<DirectoryUserInfo>>(matches);
+    }
+
     public Task<IReadOnlyList<string>> GetGroupRolesAsync(string username, CancellationToken ct = default)
     {
         Accounts.TryGetValue(Normalize.Username(username), out var account);

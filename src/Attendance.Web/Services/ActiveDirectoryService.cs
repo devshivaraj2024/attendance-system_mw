@@ -83,6 +83,68 @@ public class ActiveDirectoryService(
             return principal is null ? null : ToUserInfo(principal);
         }, ct);
 
+    public Task<IReadOnlyList<DirectoryUserInfo>> SearchUsersAsync(string query, int maxResults = 20, CancellationToken ct = default)
+        => Task.Run<IReadOnlyList<DirectoryUserInfo>>(() =>
+        {
+            var term = (query ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(term))
+                return Array.Empty<DirectoryUserInfo>();
+
+            var escaped = EscapeLdapFilter(term);
+            var path = string.IsNullOrWhiteSpace(_ad.Container)
+                ? _ad.LdapPath
+                : $"LDAP://{_ad.Domain}/{_ad.Container}";
+
+            using var root = new DirectoryEntry(path, _ad.ServiceAccountUsername, _ad.ServiceAccountPassword);
+            using var searcher = new DirectorySearcher(root)
+            {
+                Filter = $"(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(|(sAMAccountName={escaped}*)(displayName={escaped}*)(cn={escaped}*)))",
+                SizeLimit = maxResults
+            };
+
+            searcher.PropertiesToLoad.Add("sAMAccountName");
+            searcher.PropertiesToLoad.Add("displayName");
+            searcher.PropertiesToLoad.Add("department");
+            searcher.PropertiesToLoad.Add("title");
+            searcher.PropertiesToLoad.Add("mail");
+            searcher.PropertiesToLoad.Add("description");
+
+            using var results = searcher.FindAll();
+            var list = new List<DirectoryUserInfo>(results.Count);
+
+            foreach (SearchResult sr in results)
+            {
+                var sam = GetProp(sr, "sAMAccountName");
+                if (string.IsNullOrWhiteSpace(sam)) continue;
+
+                list.Add(new DirectoryUserInfo(
+                    Username: Normalize.Username(sam),
+                    DisplayName: GetProp(sr, "displayName"),
+                    Department: GetProp(sr, "department"),
+                    Title: GetProp(sr, "title"),
+                    Email: GetProp(sr, "mail"),
+                    IsActive: true,
+                    EmployeeId: GetProp(sr, "description")));
+            }
+
+            return list
+                .OrderBy(u => u.DisplayName ?? u.Username, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }, ct);
+
+    private static string? GetProp(SearchResult sr, string name) =>
+        sr.Properties.Contains(name) && sr.Properties[name].Count > 0
+            ? sr.Properties[name][0]?.ToString()?.Trim()
+            : null;
+
+    private static string EscapeLdapFilter(string value) =>
+        value
+            .Replace("\\", "\\5c")
+            .Replace("*", "\\2a")
+            .Replace("(", "\\28")
+            .Replace(")", "\\29")
+            .Replace("\0", "\\00");
+
     public Task<IReadOnlyList<string>> GetGroupRolesAsync(string username, CancellationToken ct = default)
         => Task.Run<IReadOnlyList<string>>(() =>
         {
